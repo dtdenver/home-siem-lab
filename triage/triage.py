@@ -54,7 +54,7 @@ def get_config() -> dict:
             "or run:  export WAZUH_PASSWORD='your-password'"
         )
     return {
-        "wazuh_url": os.environ.get("WAZUH_URL", "https://192.168.1.200:9200"),
+        "wazuh_url": os.environ.get("WAZUH_URL", "<WAZUH_SERVER_IP>:9200"),
         "wazuh_user": os.environ.get("WAZUH_USER", "admin"),
         "wazuh_password": password,
         "ollama_url": os.environ.get("OLLAMA_URL", "http://localhost:11434"),
