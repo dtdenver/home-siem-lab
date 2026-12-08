@@ -1,0 +1,55 @@
+<!--
+  Custom Wazuh detection rules for the home SIEM lab.
+  Deployed to /var/ossec/etc/rules/local_rules.xml on the Wazuh manager.
+  Restart the manager after editing:  sudo systemctl restart wazuh-manager
+
+  Rule IDs 100100+ are in the user-defined range and will not collide with
+  Wazuh's built-in ruleset.
+-->
+
+<!-- 100100 — Encoded PowerShell execution (T1059.001 / T1027)
+     Built-in rule 92057 only fires when powershell.exe spawns powershell.exe.
+     This rule matches encoded PowerShell launched from ANY parent (e.g. cmd.exe),
+     which is how attackers commonly hide it. -->
+<group name="local,windows,sysmon,powershell,">
+  <rule id="100100" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\(powershell|pwsh)\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\s-e[ncodema]*\s</field>
+    <description>Encoded PowerShell command executed: $(win.eventdata.commandLine)</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1027</id>
+    </mitre>
+  </rule>
+</group>
+
+<!-- 100101 — Offensive-tool cmdlet names in a script block (T1059.001)
+     Hangs off built-in rule 91802 (the parent for PowerShell Event 4104).
+     No built-in rule alerts on these PowerSploit/Mimikatz cmdlet names. -->
+<group name="local,windows,powershell,">
+  <rule id="100101" level="12">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)(Invoke-Mimikatz|Invoke-Shellcode|Invoke-ReflectivePEInjection|Invoke-DllInjection|Invoke-TokenManipulation|Invoke-CredentialInjection|Get-GPPPassword|Get-Keystrokes|Get-VaultCredential|Out-Minidump|Install-SSP|PowerView|PowerUp)</field>
+    <description>PowerShell script block contains offensive tool cmdlet names (possible PowerSploit/Mimikatz)</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+  </rule>
+</group>
+
+<!-- 100102 — LSASS credential dump via comsvcs.dll MiniDump (T1003.001)
+     Both <field> lines must match, so the command line must contain BOTH
+     "comsvcs.dll" and "MiniDump". Detects the attack by its command line, so it
+     fires even when the dump is blocked (e.g. by RunAsPPL) and no Event 10 exists. -->
+<group name="local,windows,sysmon,credential_access,">
+  <rule id="100102" level="13">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)comsvcs\.dll</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)MiniDump</field>
+    <description>Possible LSASS credential dump via comsvcs.dll MiniDump: $(win.eventdata.commandLine)</description>
+    <mitre>
+      <id>T1003.001</id>
+    </mitre>
+  </rule>
+</group>

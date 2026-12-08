@@ -1,0 +1,4 @@
+.env
+triage-reports/*.md
+__pycache__/
+*.pyc
