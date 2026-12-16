@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "description": "Golden dataset for the home SIEM lab: each Atomic Red Team test and the Wazuh rule IDs that must fire when it runs. Single source of truth for run_atomics.ps1 and check_detections.py.",
+  "tests": [
+    {
+      "id": "T1136.001-local-account",
+      "technique": "T1136.001",
+      "technique_name": "Create Account: Local Account",
+      "atomic_test_name": "Create a new user in a command prompt",
+      "detection_type": "built-in",
+      "expected_rules": [
+        { "rule_id": "60109", "description": "User account enabled or created (Security Event 4720)" },
+        { "rule_id": "60111", "description": "User account disabled or deleted (Security Event 4726, fired by the cleanup step)" }
+      ],
+      "what_it_proves": "Account creation and deletion on the endpoint reach the SIEM, so a persistence account an attacker adds and later removes still leaves a trail."
+    },
+    {
+      "id": "T1053.005-scheduled-task",
+      "technique": "T1053.005",
+      "technique_name": "Scheduled Task/Job: Scheduled Task",
+      "atomic_test_name": "Scheduled Task Startup Script",
+      "detection_type": "built-in",
+      "expected_rules": [
+        { "rule_id": "60228", "description": "A scheduled task was created (Security Event 4698)" }
+      ],
+      "what_it_proves": "Task creation auditing is still enabled on the endpoint and the agent still ships the Security channel."
+    },
+    {
+      "id": "T1547.001-run-key",
+      "technique": "T1547.001",
+      "technique_name": "Boot or Logon Autostart Execution: Registry Run Keys",
+      "atomic_test_name": "Reg Key Run",
+      "detection_type": "built-in",
+      "expected_rules": [
+        { "rule_id": "92302", "description": "Run key modified using reg.exe (Sysmon Event 13)" }
+      ],
+      "what_it_proves": "Sysmon registry monitoring is working and the SwiftOnSecurity config still covers Run keys."
+    },
+    {
+      "id": "T1059.001-encoded-powershell",
+      "technique": "T1059.001",
+      "technique_name": "Command and Scripting Interpreter: PowerShell (encoded command, also T1027)",
+      "atomic_test_name": "PowerShell Command Execution",
+      "detection_type": "custom",
+      "expected_rules": [
+        { "rule_id": "100100", "description": "Custom: PowerShell launched with -EncodedCommand / -enc / -e from a non-PowerShell parent (Sysmon Event 1)" }
+      ],
+      "what_it_proves": "Custom rule 100100 still closes the gap left by built-in rule 92057, which only fires when the parent is powershell.exe."
+    },
+    {
+      "id": "T1059.001-offensive-cmdlets",
+      "technique": "T1059.001",
+      "technique_name": "Command and Scripting Interpreter: PowerShell (offensive tool cmdlets)",
+      "atomic_test_name": "PowerShell Invoke Known Malicious Cmdlets",
+      "detection_type": "custom",
+      "expected_rules": [
+        { "rule_id": "100101", "description": "Custom: script block contains offensive-tool cmdlet names (PowerShell Event 4104)" }
+      ],
+      "what_it_proves": "Script block logging is still on, the agent still collects the PowerShell Operational channel, and custom rule 100101 still matches."
+    },
+    {
+      "id": "T1003.001-lsass-comsvcs",
+      "technique": "T1003.001",
+      "technique_name": "OS Credential Dumping: LSASS Memory",
+      "atomic_test_name": "Dump LSASS.exe Memory using comsvcs.dll",
+      "detection_type": "custom",
+      "expected_rules": [
+        { "rule_id": "100102", "description": "Custom: LSASS dump via comsvcs.dll MiniDump command line (Sysmon Event 1)" }
+      ],
+      "what_it_proves": "Custom rule 100102 fires on the attempt even though Windows RunAsPPL blocks the dump itself."
+    }
+  ],
+  "custom_rule_ids": ["100100", "100101", "100102"]
+}

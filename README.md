@@ -22,6 +22,8 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
 - **Real troubleshooting** — VM clock drift hiding alerts, antivirus blocking tooling,
   Windows LSASS protection defeating a credential dump, and a false-positive storm from a
   single benign install. All documented, because that is the actual job.
+- **Detection Regression testing** — an automated regression suite that proves every
+  rule still fires, not just that it fired once.
 
 ## The three custom detections
 
@@ -33,6 +35,16 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
 
 Full write-ups are in [`detections/`](detections/). The rules themselves are in
 [`rules/local_rules.xml`](rules/local_rules.xml).
+
+## Detection regression testing
+
+Detections can silently break when rules, agents, or Sysmon configs change.
+[`detection-regression/`](detection-regression/) reruns all six Atomic tests,
+then queries the Wazuh indexer to confirm each expected rule fired during
+its test window. It prints a pass/fail score, writes a Markdown report, and
+exits non-zero on failure, so it can run on a schedule. It also checks that
+the custom rules stay silent on a clean control machine (no false positives)
+and measures clock drift between the endpoint and the SIEM.
 
 ## Attack simulations
 
@@ -87,7 +99,8 @@ Setup runbooks are in [`docs/`](docs/).
 
 ```
 home-siem-lab/
-├── docs/                   setup runbooks, architecture diagram, screenshots
+├── docs/                  setup runbooks, architecture diagram, screenshots
+├── detection-regression/  detection-regression testing
 ├── detections/            one write-up per custom rule
 ├── rules/                 local_rules.xml (the three custom rules)
 ├── attack-simulations/    results, the DQL queries used, the Get-Atomic helper
