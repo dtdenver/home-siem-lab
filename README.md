@@ -45,6 +45,8 @@ its test window. It prints a pass/fail score, writes a Markdown report, and
 exits non-zero on failure, so it can run on a schedule. It also checks that
 the custom rules stay silent on a clean control machine (no false positives)
 and measures clock drift between the endpoint and the SIEM.
+Latest run (Dec 2026): 6/6 tests passed, 7/7 rules fired, 0 false positives.
+[`regression/reports`](regression/reports/regression-20261216-231235.md)
 
 ## Attack simulations
 
