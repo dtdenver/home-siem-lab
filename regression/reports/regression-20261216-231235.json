@@ -1,0 +1,151 @@
+{
+  "summary": {
+    "run_id": "20261216-231235",
+    "checked_at_utc": "2026-12-17T21:05:49Z",
+    "tests_passed": 6,
+    "tests_total": 6,
+    "rules_fired": 7,
+    "rules_total": 7,
+    "not_run": [],
+    "false_positives": [
+      {
+        "rule_id": "100100",
+        "count": 0
+      },
+      {
+        "rule_id": "100101",
+        "count": 0
+      },
+      {
+        "rule_id": "100102",
+        "count": 0
+      }
+    ],
+    "fp_clean": true,
+    "max_clock_skew_s": 0.647118
+  },
+  "results": [
+    {
+      "id": "T1136.001-local-account",
+      "technique": "T1136.001",
+      "technique_name": "Create Account: Local Account",
+      "detection_type": "built-in",
+      "atomic_status": "executed",
+      "passed": true,
+      "what_it_proves": "Account creation and deletion on the endpoint reach the SIEM, so a persistence account an attacker adds and later removes still leaves a trail.",
+      "rules": [
+        {
+          "rule_id": "60109",
+          "description": "User account enabled or created (Security Event 4720)",
+          "fired": true,
+          "hits": 2,
+          "first_alert_utc": "2026-12-16T23:12:36.944+0000",
+          "clock_skew_s": 0.647118
+        },
+        {
+          "rule_id": "60111",
+          "description": "User account disabled or deleted (Security Event 4726, fired by the cleanup step)",
+          "fired": true,
+          "hits": 1,
+          "first_alert_utc": "2026-12-16T23:12:36.971+0000",
+          "clock_skew_s": -0.20116
+        }
+      ]
+    },
+    {
+      "id": "T1053.005-scheduled-task",
+      "technique": "T1053.005",
+      "technique_name": "Scheduled Task/Job: Scheduled Task",
+      "detection_type": "built-in",
+      "atomic_status": "executed",
+      "passed": true,
+      "what_it_proves": "Task creation auditing is still enabled on the endpoint and the agent still ships the Security channel.",
+      "rules": [
+        {
+          "rule_id": "60228",
+          "description": "A scheduled task was created (Security Event 4698)",
+          "fired": true,
+          "hits": 2,
+          "first_alert_utc": "2026-12-16T23:13:08.218+0000",
+          "clock_skew_s": 0.640333
+        }
+      ]
+    },
+    {
+      "id": "T1547.001-run-key",
+      "technique": "T1547.001",
+      "technique_name": "Boot or Logon Autostart Execution: Registry Run Keys",
+      "detection_type": "built-in",
+      "atomic_status": "executed",
+      "passed": true,
+      "what_it_proves": "Sysmon registry monitoring is working and the SwiftOnSecurity config still covers Run keys.",
+      "rules": [
+        {
+          "rule_id": "92302",
+          "description": "Run key modified using reg.exe (Sysmon Event 13)",
+          "fired": true,
+          "hits": 1,
+          "first_alert_utc": "2026-12-16T23:13:38.635+0000",
+          "clock_skew_s": 0.560503
+        }
+      ]
+    },
+    {
+      "id": "T1059.001-encoded-powershell",
+      "technique": "T1059.001",
+      "technique_name": "Command and Scripting Interpreter: PowerShell (encoded command, also T1027)",
+      "detection_type": "custom",
+      "atomic_status": "executed",
+      "passed": true,
+      "what_it_proves": "Custom rule 100100 still closes the gap left by built-in rule 92057, which only fires when the parent is powershell.exe.",
+      "rules": [
+        {
+          "rule_id": "100100",
+          "description": "Custom: PowerShell launched with -EncodedCommand / -enc / -e from a non-PowerShell parent (Sysmon Event 1)",
+          "fired": true,
+          "hits": 1,
+          "first_alert_utc": "2026-12-16T23:14:09.021+0000",
+          "clock_skew_s": 0.463692
+        }
+      ]
+    },
+    {
+      "id": "T1059.001-offensive-cmdlets",
+      "technique": "T1059.001",
+      "technique_name": "Command and Scripting Interpreter: PowerShell (offensive tool cmdlets)",
+      "detection_type": "custom",
+      "atomic_status": "executed",
+      "passed": true,
+      "what_it_proves": "Script block logging is still on, the agent still collects the PowerShell Operational channel, and custom rule 100101 still matches.",
+      "rules": [
+        {
+          "rule_id": "100101",
+          "description": "Custom: script block contains offensive-tool cmdlet names (PowerShell Event 4104)",
+          "fired": true,
+          "hits": 2,
+          "first_alert_utc": "2026-12-16T23:14:39.332+0000",
+          "clock_skew_s": -0.126054
+        }
+      ]
+    },
+    {
+      "id": "T1003.001-lsass-comsvcs",
+      "technique": "T1003.001",
+      "technique_name": "OS Credential Dumping: LSASS Memory",
+      "detection_type": "custom",
+      "atomic_status": "executed",
+      "passed": true,
+      "what_it_proves": "Custom rule 100102 fires on the attempt even though Windows RunAsPPL blocks the dump itself.",
+      "rules": [
+        {
+          "rule_id": "100102",
+          "description": "Custom: LSASS dump via comsvcs.dll MiniDump command line (Sysmon Event 1)",
+          "fired": true,
+          "hits": 2,
+          "first_alert_utc": "2026-12-16T23:15:10.595+0000",
+          "clock_skew_s": 0.568793
+        }
+      ]
+    }
+  ]
+}

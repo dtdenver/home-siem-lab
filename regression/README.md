@@ -66,7 +66,7 @@ Open `expected_detections.json` and compare each `atomic_test_name` and `rule_id
 Revert to your clean state first if you use one, and make sure the Wazuh agent is running.
 
 ```powershell
-cd C:\path\to\home-siem-lab\regression
+cd C:\path\to\home-siem-lab\detection-regression
 Import-Module C:\AtomicRedTeam\invoke-atomicredteam\Invoke-AtomicRedTeam.psd1
 .\run_atomics.ps1 -ExpectedHost <VICTIM_HOSTNAME>
 ```
