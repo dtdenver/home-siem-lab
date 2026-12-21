@@ -1,0 +1,79 @@
+<!--
+  Custom detection 5: Microsoft Defender detected a threat, and what it did about it
+  Append to /var/ossec/etc/rules/local_rules.xml, below rules 100103-100105.
+
+  100106  DETECTED     Defender found a threat (Event 1116).
+  100109  DETECTED     Same, and the blocked command line is an LSASS dump via comsvcs.dll (T1003.001).
+  100110  DETECTED     Same, and the blocked command line holds offensive-tool cmdlets (T1059.001).
+  100111  DETECTED     Same, and the blocked command line turns off Defender protections (T1562.001 / T1685).
+  100107  STOPPED      Defender acted on it and the action succeeded (Event 1117).
+  100108  NOT STOPPED  Defender acted, but nothing confirms the threat was stopped
+                       (Event 1117 with Allow, No Action or an error, or Events 1118 and 1119).
+
+  Built-in rules 62123 and 62124 already match 1116 and 1117, but:
+   - 62124 is level 3 whether the threat was blocked or allowed.
+   - Neither names the threat. Their descriptions use fields such as severityName, while the
+     decoder keeps the space in Defender's field names ("severity Name"), so they come out blank.
+
+  Only 100109 to 100111 carry an ATTACK tag. An antivirus verdict isn't a technique, but when
+  Defender blocks a process launch it logs the full command line in "path", which shows the technique.
+  Needs the "Microsoft-Windows-Windows Defender/Operational" channel (already set up for 100105).
+-->
+<group name="local,windows,windows_defender,defender_threat,">
+
+  <rule id="100106" level="12">
+    <if_sid>62123</if_sid>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender detected $(win.eventdata.threat Name) [$(win.eventdata.severity Name)]</description>
+  </rule>
+
+  <!-- 100109, 100110 and 100111 are the "blocked before launch" twins of 100102, 100101 and 100103. -->
+  <rule id="100109" level="13">
+    <if_sid>100106</if_sid>
+    <field name="win.eventdata.path" type="pcre2">(?i)CmdLine:.*comsvcs\.dll.*MiniDump</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender detected an LSASS dump attempt via comsvcs.dll ($(win.eventdata.threat Name))</description>
+    <mitre>
+      <id>T1003.001</id>
+    </mitre>
+  </rule>
+
+  <rule id="100110" level="12">
+    <if_sid>100106</if_sid>
+    <field name="win.eventdata.path" type="pcre2">(?i)CmdLine:.*(Invoke-Mimikatz|Invoke-Shellcode|Invoke-ReflectivePEInjection|Invoke-DllInjection|Invoke-TokenManipulation|Invoke-CredentialInjection|Get-GPPPassword|Get-Keystrokes|Get-VaultCredential|Out-Minidump|Install-SSP|PowerView|PowerUp)</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender detected offensive PowerShell cmdlets ($(win.eventdata.threat Name))</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Wazuh 4.x's MITRE database uses T1562.001; current ATTACK calls it T1685. -->
+  <rule id="100111" level="12">
+    <if_sid>100106</if_sid>
+    <field name="win.eventdata.path" type="pcre2">(?is)CmdLine:.*Set-MpPreference\b.*?\s-Disable\w+(\s*:\s*|\s+)(\$true|1)\b</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender detected an attempt to turn off its own protections ($(win.eventdata.threat Name))</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Unsafe until proven stopped: every action result starts here at level 14, and only a
+       confirmed success drops to child rule 100107. An unknown action name stays loud. -->
+  <rule id="100108" level="14">
+    <if_sid>62124, 62125, 62126</if_sid>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender did NOT confirm stopping $(win.eventdata.threat Name) (action: $(win.eventdata.action Name), error: $(win.eventdata.error Code))</description>
+  </rule>
+
+  <rule id="100107" level="10">
+    <if_sid>100108</if_sid>
+    <field name="win.system.eventID">^1117$</field>
+    <field name="win.eventdata.action Name" type="pcre2">(?i)^(Block|Quarantine|Remove|Clean)$</field>
+    <field name="win.eventdata.error Code" type="pcre2">(?i)^0x0+$</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender stopped $(win.eventdata.threat Name) (action: $(win.eventdata.action Name))</description>
+  </rule>
+
+</group>

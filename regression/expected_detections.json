@@ -52,6 +52,7 @@
       "technique": "T1059.001",
       "technique_name": "Command and Scripting Interpreter: PowerShell (offensive tool cmdlets)",
       "atomic_test_name": "PowerShell Invoke Known Malicious Cmdlets",
+      "prevention": { "detected_rule": "100110", "stopped_rule": "100107" },
       "detection_type": "custom",
       "expected_rules": [
         { "rule_id": "100101", "description": "Custom: script block contains offensive-tool cmdlet names (PowerShell Event 4104)" }
@@ -63,6 +64,7 @@
       "technique": "T1003.001",
       "technique_name": "OS Credential Dumping: LSASS Memory",
       "atomic_test_name": "Dump LSASS.exe Memory using comsvcs.dll",
+      "prevention": { "detected_rule": "100109", "stopped_rule": "100107" },
       "detection_type": "custom",
       "expected_rules": [
         { "rule_id": "100102", "description": "Custom: LSASS dump via comsvcs.dll MiniDump command line (Sysmon Event 1)" }
@@ -74,15 +76,16 @@
       "technique": "T1562.001",
       "technique_name": "Impair Defenses: Disable or Modify Tools (current ATT&CK: T1685 Disable or Modify Tools)",
       "atomic_test_name": "Tamper with Windows Defender ATP PowerShell",
+      "prevention": { "detected_rule": "100111", "stopped_rule": "100107" },
       "atomic_technique_ids": ["T1562.001", "T1685"],
       "detection_type": "custom",
       "expected_rules": [
-        { "rule_id": "100103", "description": "Custom: Set-MpPreference turns a Defender protection off (PowerShell Event 4104). Fires on the attempt, even if Tamper Protection blocks it" },
+        { "rule_id": "100103", "description": "Custom: Set-MpPreference turns a Defender protection off (PowerShell Event 4104). Fires on the attempt, even if Tamper Protection blocks it, as long as PowerShell starts" },
         { "rule_id": "100104", "required": false, "description": "Custom, outcome: real-time protection actually turned off (Defender Event 5001). Expected only when Tamper Protection is off" },
         { "rule_id": "100105", "required": false, "description": "Custom, outcome: Tamper Protection blocked the change (Defender Event 5013). Expected only when Tamper Protection is on" }
       ],
       "what_it_proves": "Custom rule 100103 catches an attempt to switch off Defender from the script block log, which built-in 92007-92015 miss when PowerShell is the parent. The optional outcome rules record whether Defender was actually turned off or Tamper Protection stopped it."
     }
   ],
-  "custom_rule_ids": ["100100", "100101", "100102", "100103", "100104", "100105"]
+  "custom_rule_ids": ["100100", "100101", "100102", "100103", "100104", "100105", "100106", "100107", "100108", "100109", "100110", "100111"]
 }
