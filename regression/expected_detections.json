@@ -68,7 +68,21 @@
         { "rule_id": "100102", "description": "Custom: LSASS dump via comsvcs.dll MiniDump command line (Sysmon Event 1)" }
       ],
       "what_it_proves": "Custom rule 100102 fires on the attempt even though Windows RunAsPPL blocks the dump itself."
+    },
+    {
+      "id": "T1562.001-defender-tamper",
+      "technique": "T1562.001",
+      "technique_name": "Impair Defenses: Disable or Modify Tools (current ATT&CK: T1685 Disable or Modify Tools)",
+      "atomic_test_name": "Tamper with Windows Defender ATP PowerShell",
+      "atomic_technique_ids": ["T1562.001", "T1685"],
+      "detection_type": "custom",
+      "expected_rules": [
+        { "rule_id": "100103", "description": "Custom: Set-MpPreference turns a Defender protection off (PowerShell Event 4104). Fires on the attempt, even if Tamper Protection blocks it" },
+        { "rule_id": "100104", "required": false, "description": "Custom, outcome: real-time protection actually turned off (Defender Event 5001). Expected only when Tamper Protection is off" },
+        { "rule_id": "100105", "required": false, "description": "Custom, outcome: Tamper Protection blocked the change (Defender Event 5013). Expected only when Tamper Protection is on" }
+      ],
+      "what_it_proves": "Custom rule 100103 catches an attempt to switch off Defender from the script block log, which built-in 92007-92015 miss when PowerShell is the parent. The optional outcome rules record whether Defender was actually turned off or Tamper Protection stopped it."
     }
   ],
-  "custom_rule_ids": ["100100", "100101", "100102"]
+  "custom_rule_ids": ["100100", "100101", "100102", "100103", "100104", "100105"]
 }

@@ -1,0 +1,76 @@
+<!--
+  Custom detection 4: Microsoft Defender tampering
+  MITRE ATTACK: T1562.001 Impair Defenses: Disable or Modify Tools
+          (MITRE ATTACK moved this in 2026 to T1685 Disable or Modify Tools, tactic Defense Impairment TA0112;
+           Wazuh 4.x's MITRE database still uses T1562.001, so the alerts are tagged with that ID.)
+
+  Append these three rules to /var/ossec/etc/rules/local_rules.xml on the Wazuh manager,
+  below the existing 100100-100102 rules.
+
+  100103  ATTEMPT  PowerShell script block (Event 4104) turns a Defender protection off with Set-MpPreference.
+  100104  OUTCOME  Defender reports real-time protection is now OFF (Defender Event 5001).
+  100105  OUTCOME  Tamper Protection blocked a change to Defender (Defender Event 5013).
+
+  100104 and 100105 need the agent to collect the "Microsoft-Windows-Windows Defender/Operational"
+  channel. See agent/ossec_conf_defender_snippet.xml.
+-->
+<group name="local,windows,defender_tamper,">
+
+  <!--
+    100103: the attempt, seen in the script block log.
+    Built-in rules 92007-92015 only look at the Sysmon Event 1 command line, so they miss
+    Set-MpPreference run from a .ps1 file, an interactive session, a remoting session or an
+    encoded command. Even when it is on the command line, a powershell.exe parent makes the
+    event match built-in 92027 ("Powershell process spawned powershell instance", level 4)
+    instead, so the Defender-specific rule never fires (seen on Wazuh 4.9.2). Event 4104 records the script text PowerShell actually ran, after decoding,
+    whichever way it was launched. It fires even when Tamper Protection blocks the change.
+    Parent 91802 is Wazuh's built-in group for PowerShell/Operational script block events.
+    Cleanup commands that set the values back to 0 or $false do not match.
+  -->
+  <rule id="100103" level="12">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Set-MpPreference\b.*?\s-(DisableRealtimeMonitoring|drtm|DisableBehaviorMonitoring|dbm|DisableScriptScanning|dscrptsc|DisableIOAVProtection|dioavp|DisableIntrusionPreventionSystem|dips|DisableBlockAtFirstSeen|dbaf|DisableArchiveScanning|darchsc|DisableOnAccessProtection|doap)(\s*:\s*|\s+)(\$true|1)\b</field>
+    <options>no_full_log</options>
+    <description>Custom: PowerShell script block turns off a Microsoft Defender protection with Set-MpPreference (attempt, fires even if Tamper Protection blocks it)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+  <!--
+    100104: the outcome, real-time protection is actually off.
+    Built-in 62152 already decodes Defender Event 5001, but only at level 5, where it is easy to
+    miss. This child rule raises it to level 12, because on a managed endpoint real-time
+    protection should never turn off. It also hangs off 62101 in case a Defender version logs
+    5001 as a warning instead of an informational event.
+  -->
+  <rule id="100104" level="12">
+    <if_sid>62152, 62101</if_sid>
+    <field name="win.system.eventID">^5001$</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender real-time protection was turned off (Defender Event 5001)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+  <!--
+    100105: the outcome, Tamper Protection stopped the change.
+    No built-in Wazuh rule covers Event 5013. It is a high-confidence sign that something on the
+    host tried to weaken Defender, even though nothing was changed.
+    The parents are the built-in Defender channel rules for informational, warning and error events.
+  -->
+  <rule id="100105" level="12">
+    <if_sid>62100, 62101, 62102</if_sid>
+    <field name="win.system.eventID">^5013$</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender Tamper Protection blocked a change to Defender settings (Defender Event 5013)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+</group>

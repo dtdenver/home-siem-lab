@@ -1,6 +1,6 @@
 # Detection regression test
 
-A repeatable test that proves the lab's detections still work. It reruns the six Atomic
+A repeatable test that proves the lab's detections still work. It reruns the seven Atomic
 Red Team simulations on the isolated victim laptop, then asks the Wazuh indexer whether
 every expected rule fired, and produces a pass/fail score and a report.
 
@@ -29,6 +29,8 @@ credentials.
 | `run_atomics.ps1` | Runs the tests on the victim and records UTC start/end times. Refuses to run on any other host. |
 | `check_detections.py` | Queries the indexer, scores the run, checks false positives and clock skew. Python standard library only. |
 | `.env.example` | Placeholder settings. Copy to `.env`, which is git-ignored. |
+| `replay_windows_event.py` | Replays saved Windows events through the manager's real Windows decoder, to unit-test a rule without running an attack. See [Testing a rule without an attack](#testing-a-rule-without-an-attack). |
+| `samples/` | Sample events for the replay tool: the Defender-tampering attempt, its cleanup (must not alert), Defender Events 5001 and 5013, and the Sysmon Event 1 that built-in rules mis-classify. Placeholder host names only. |
 
 ## What each check covers
 
@@ -40,6 +42,17 @@ credentials.
 | PowerShell Command Execution | T1059.001 PowerShell, T1027 Obfuscation | **100100** (custom) | Encoded PowerShell from a `cmd.exe` parent is still caught, the gap built-in 92057 leaves |
 | PowerShell Invoke Known Malicious Cmdlets | T1059.001 PowerShell | **100101** (custom) | Script block logging (4104) still flows and the cmdlet-name rule still matches |
 | Dump LSASS.exe Memory using comsvcs.dll | T1003.001 LSASS Memory | **100102** (custom) | The attempt is detected even though RunAsPPL blocks the dump |
+| Tamper with Windows Defender ATP PowerShell | T1562.001 Impair Defenses: Disable or Modify Tools (T1685 in current ATT&CK) | **100103** (custom); optional 100104 / 100105 | An attempt to switch off Defender is caught from the script block log, whether or not Tamper Protection blocks it |
+
+**Optional outcome rules.** A rule marked `"required": false` in `expected_detections.json`
+is reported but not scored. The Defender test uses this for its two outcome rules, because
+at most one of them should fire, depending on the victim's Defender settings:
+
+- **100104** (Defender Event 5001): real-time protection really was turned off. Expected when Tamper Protection is off and real-time protection was on before the test. If it was already off, nothing changes, so there is no event to log.
+- **100105** (Defender Event 5013): Tamper Protection blocked the change. Expected when Tamper Protection is on, the Windows 11 default.
+
+Either way, 100103 must fire, because it detects the *attempt*. The run manifest records
+`defender_tamper_protected` so the report can be read alongside the setting that was in force.
 
 Two extra health checks run every time:
 
@@ -58,36 +71,61 @@ with 0 for all-pass, 1 for any failure, 2 for a setup problem, so it can run on 
 ### 1. Confirm the golden dataset matches what you ran
 
 Open `expected_detections.json` and compare each `atomic_test_name` and `rule_id` with
-`attack-simulations/results.md`. The rule IDs are from Wazuh 4.9's built-in ruleset
-(60109, 60111, 60228, 92302). If your results show a different rule ID, change it here.
+`attack-simulations/results.md`. The built-in rule IDs
+(60109, 60111, 60228, 92302) are confirmed on this lab's Wazuh 4.14.9 server. If your results show a different rule ID, change it here.
 
 ### 2. On the victim laptop (elevated PowerShell)
 
 Revert to your clean state first if you use one, and make sure the Wazuh agent is running.
 
 ```powershell
-cd C:\path\to\home-siem-lab\detection-regression
+cd C:\path\to\home-siem-lab\regression
 Import-Module C:\AtomicRedTeam\invoke-atomicredteam\Invoke-AtomicRedTeam.psd1
 .\run_atomics.ps1 -ExpectedHost <VICTIM_HOSTNAME>
 ```
 
-Type `YES` at the prompt. It takes about 4 minutes with the 30-second pause between
+Type `YES` at the prompt. It takes about 3 minutes with the 30-second pause between
 tests. Prerequisites were fetched during your original run; if one is missing, run
 `Invoke-AtomicTest <technique> -TestNames "<name>" -GetPrereqs` first.
 
+**Lab baseline.** The victim runs Microsoft Defender with Tamper Protection and real-time
+protection on. The control laptop keeps Norton as a typical home-PC baseline, so Defender
+isn't active there and **100104** and **100105** can't fire on it. The false-positive check
+is therefore only meaningful for 100100 to 100103.
+
+**For the full 7/7 run,** temporarily turn off Tamper Protection and real-time protection
+on the victim (Windows Security > Virus & threat protection > Manage settings), then turn
+both back on afterward. With them on, Defender blocks tests 5 and 6
+(`T1059.001-offensive-cmdlets` and `T1003.001-lsass-comsvcs`) before they start, so 100101
+and 100102 have nothing to detect; the run scores 5/7, and 100105 fires because Tamper
+Protection blocks the change. With them off, expect 100104 and 100105 to show as
+"not seen", because there is no change to log or block. That doesn't affect the score.
+
 To rerun one test: `.\run_atomics.ps1 -ExpectedHost <VICTIM_HOSTNAME> -Only T1059.001-encoded-powershell`
+
+**The Defender test.** It runs `Set-MpPreference` to turn off real-time, behavior, script
+and block-at-first-seen protection, and its cleanup turns all four back on. The script
+prints Defender's state before the test and after cleanup, and warns if real-time
+protection is still off. In 2026 ATT&CK renumbered this technique to T1685, and newer
+Atomic Red Team copies moved the test there, so the script looks in both
+`atomics\T1562.001` and `atomics\T1685` and uses whichever has it. The outcome rules
+need Microsoft Defender running, with no third-party antivirus; check with
+`Get-MpComputerStatus`. If another antivirus is installed, Defender may be in passive mode
+or not running at all (Norton left it "Not running" in this lab) and the command may error.
+100103 still fires, because PowerShell logs the script block before it runs.
 
 ### 3. Copy the manifest
 
-Copy `runs\run-<id>.json` to the `regression/` folder on the machine where you run the
-triage tool. It contains the victim's hostname, so `runs/` is git-ignored.
+Copy `runs\run-<id>.json` to the `regression/runs/` folder on the machine where you run
+`check_detections.py`. It contains the victim's hostname, so keep it in `runs/`, which is
+git-ignored. A copy anywhere else in the repo could be committed by accident.
 
 ### 4. On the control laptop or Mac Mini
 
 ```bash
 cd home-siem-lab/regression
 cp .env.example .env          # then edit .env with your real values
-python3 check_detections.py --manifest run-<id>.json
+python3 check_detections.py --manifest runs/run-<id>.json
 ```
 
 If the indexer uses its self-signed certificate, either set `WAZUH_INDEXER_CA` to a copy
@@ -108,8 +146,111 @@ git add regression/ && git commit -m "Add detection regression test and first re
 
 | Symptom | Likely cause |
 |---------|--------------|
-| Every test fails | Agent disconnected, wrong `WAZUH_VICTIM_AGENT`, or the Wazuh VM clock drifted (`timedatectl`) |
+| Every test fails | Agent disconnected, wrong `WAZUH_VICTIM_AGENT`, or the Wazuh VM clock drifted (`chronyc tracking`) |
 | Only Sysmon-based tests fail (92302, 100100, 100102) | Sysmon stopped or its config was replaced |
 | Only 60109/60111/60228 fail | Windows audit policy changed (`auditpol /get /category:*`) |
+| 100101 and 100102 both fail, and the manifest shows "Access is denied" for those tests | Defender blocked the tests before they started, so there was nothing to detect. See the 7/7 note in [step 2](#2-on-the-victim-laptop-elevated-powershell) |
 | Only 100101 fails | PowerShell script block logging is off |
+| 100101 and 100103 both fail | Script block logging is off, or the agent stopped collecting `Microsoft-Windows-PowerShell/Operational` |
+| 100103 passes but 100104 and 100105 are both "not seen" | The agent isn't collecting `Microsoft-Windows-Windows Defender/Operational`, real-time protection was already off before the test, or Defender is passive or not running because another antivirus is active (`Get-MpComputerStatus`, look at `AMRunningMode` and `RealTimeProtectionEnabled`) |
 | One custom rule fails | `local_rules.xml` was overwritten or has an XML error (`/var/ossec/bin/wazuh-analysisd -t`) |
+
+## Testing a rule without an attack
+
+`wazuh-logtest` can't test Windows rules: it decodes a pasted event with the generic JSON
+decoder, so Wazuh's Windows base rule 60000, and every Windows rule under it, never
+matches. `replay_windows_event.py` sends a saved event into the manager's own analysis
+queue in the format the Windows agent uses, so it goes through the real
+`windows_eventchannel` decoder and the full ruleset.
+
+On the Wazuh manager:
+
+```bash
+sudo /var/ossec/framework/python/bin/python3 replay_windows_event.py samples/*.xml
+sudo tail -n 40 /var/ossec/logs/alerts/alerts.log | grep -E "Rule: (100103|100104|100105|92027)"
+```
+
+The replayed alerts carry the manager's own agent (ID 000), so they never count toward a
+regression run. To replay a real event, open it in Event Viewer, Details tab, XML View,
+copy the XML into a file, and pass that file to the script.
+
+Expected results (first tested on a separate Wazuh 4.9.2 manager; this lab runs 4.14.9):
+
+| Sample | Expected rule |
+|--------|---------------|
+| `4104_set_mppreference_disable.xml` | 100103 |
+| `4104_cleanup_reenable.xml` | no alert (setting values back to 0 must not fire) |
+| `defender_5001_rtp_disabled.xml` | 100104 |
+| `defender_5013_tamper_blocked.xml` | 100105 |
+| `sysmon1_set_mppreference_powershell_parent.xml` | 92027 (built-in "PowerShell spawned PowerShell"), *not* Defender rule 92008. This is the gap 100103 closes |
+
+## Incidents
+
+### 2026-12-20: every detection "failed" because the SIEM's clock was wrong
+
+**Symptom.** Run `20261220-185733` scored 0/6 tests and 0/7 rules, with a clean
+false-positive check. Every atomic executed on the victim laptop, but
+`check_detections.py` found no alerts in the run window. The Wazuh dashboard did show
+the alerts, stamped roughly 2 to 2.5 hours earlier than they actually happened.
+
+**Root cause.** The Wazuh VM's clock was running slow after a Hyper-V checkpoint
+restore. Wazuh stamps each alert with the manager's time, not the endpoint's, so every
+alert landed hours before the test windows the script was querying. The detections
+themselves were fine; the timeline was broken.
+
+**Fix.**
+
+1. Hyper-V Manager > VM Settings > Integration Services: enable **Time synchronization**.
+2. On the Wazuh VM:
+   ```bash
+   sudo apt install -y chrony
+   sudo systemctl enable --now chrony
+   sudo chronyc makestep        # step the clock now instead of slewing slowly
+   timedatectl                  # confirm "System clock synchronized: yes"
+   ```
+
+**Verification.** Rerun `20261220-192525` scored 6/6 tests and 7/7 rules, with a clean
+false-positive check and a maximum clock skew of 2 s. The Dec 16 baseline run
+(`20261216-231235`) had also passed 6/6, which confirms the drop was environmental,
+not a detection regression.
+
+**Lesson learned.** Check `chronyc tracking` on the Wazuh VM after every checkpoint
+restore. The incident showed why the clock-skew check matters: a SIEM with a wrong clock
+fails silently. Here the skew check had nothing to measure, because no alerts landed in
+the run window, and that empty query window is what exposed the drift.
+
+**See also:** [2026-12-20 (later): clock drifted again after a Hyper-V pause](#2026-12-20-later-clock-drifted-again-after-a-hyper-v-pause)
+
+### 2026-12-20 (later): clock drifted again after a Hyper-V pause
+
+**Symptom.** All 8 required rule checks timed out for run `20261220-222135`, even though
+the alerts were visible in the dashboard.
+
+**Root cause.** The Wazuh VM's clock was about 15 minutes slow during the run and about 22
+minutes slow when checked half an hour later. The most likely cause is Hyper-V pausing or
+saving the VM, more than once, because the gap grew even while chrony was correcting it. By
+default chrony only steps the clock right after startup, so it was closing the gap slowly.
+
+**Fix.** Ran `sudo chronyc makestep`, then added `makestep 1 -1` in
+`/etc/chrony/conf.d/lab-step.conf` so chrony steps the clock any time it's off by more than
+1 second. Rescoring the same run with `--pre-slack 1500` widened the search window enough to
+find the mis-stamped alerts, so the attacks didn't have to be repeated: 6 of 8 rules, with
+the report recording the 897 s clock skew.
+
+**A second problem behind the first.** Run `20261220-230122`, made after the clock fix,
+also scored 5/7 tests and 6/8 rules, this time with under 1 s of skew. The missing two, 100101 and 100102, had nothing to detect: tests 5 and 6 failed to start with
+"Access is denied". Norton had just been removed from the victim, so Microsoft Defender was
+active and blocked both tests before they launched. This was prevention working, not a
+detection failing. In both runs 100103 caught the attempt to disable Defender and 100105
+confirmed that Tamper Protection blocked it. For the next run, Tamper Protection and
+real-time protection were turned off temporarily, then turned back on.
+
+**Verification.** Run `20261221-184238` scored 7/7 tests and 8/8 rules, with a clean
+false-positive check and a maximum clock skew of 1 s.
+
+**Lesson learned.** The first fix covered checkpoint restores but not pauses. Check the
+SIEM clock before every regression run, and read each test's `status` in the manifest
+before blaming a rule.
+
+**Next step.** Build detection 5 on Defender Events 1116 (threat detected) and 1117 (action
+taken), so the suite can show that the SIEM records the block.

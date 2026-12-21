@@ -33,6 +33,10 @@ param(
     # Seconds to wait between tests so each test's alerts land in their own time window.
     [int]$PauseSeconds = 30,
 
+    # Where Invoke-AtomicRedTeam keeps the atomics. Used only to find which technique folder
+    # a test lives in, because ATT&CK renumbered some techniques in 2026 (T1562.001 is now T1685).
+    [string]$AtomicsFolder = 'C:\AtomicRedTeam\atomics',
+
     # Run only these test ids (from expected_detections.json).
     [string[]]$Only,
 
@@ -43,6 +47,35 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Get-UtcStamp { [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') }
+
+# Returns the technique folder that holds this test in the local atomics copy. Older copies of
+# Atomic Red Team keep the Defender tests under T1562.001, newer ones under T1685.
+function Resolve-AtomicId($test) {
+    $candidates = @($test.technique)
+    if ($test.atomic_technique_ids) { $candidates = @($test.atomic_technique_ids) }
+    foreach ($c in $candidates) {
+        $yaml = Join-Path $AtomicsFolder (Join-Path $c "$c.yaml")
+        if ((Test-Path $yaml) -and (Select-String -Path $yaml -SimpleMatch "name: $($test.atomic_test_name)" -Quiet)) {
+            return $c
+        }
+    }
+    return $candidates[0]
+}
+
+# Prints Defender's current state so the run log shows whether Tamper Protection was on.
+function Show-DefenderState($label) {
+    try {
+        $s = Get-MpComputerStatus
+        $p = Get-MpPreference
+        Write-Host ("  Defender {0}: AMRunningMode={1}, RealTimeProtectionEnabled={2}, IsTamperProtected={3}, RealtimeMonitoringOff={4}" -f `
+            $label, $s.AMRunningMode, $s.RealTimeProtectionEnabled, $s.IsTamperProtected, $p.DisableRealtimeMonitoring)
+        return $s
+    }
+    catch {
+        Write-Warning "Could not read Defender status: $($_.Exception.Message)"
+        return $null
+    }
+}
 
 # --- Safety checks -----------------------------------------------------------
 if ($env:COMPUTERNAME -ne $ExpectedHost) {
@@ -87,13 +120,18 @@ foreach ($t in $tests) {
     $i++
     Write-Host ''
     Write-Host "[$i/$($tests.Count)] $($t.id): $($t.atomic_test_name)" -ForegroundColor Cyan
+    $atomicId = Resolve-AtomicId $t
+    $isDefenderTest = $t.id -like '*defender*'
+    $defenderBefore = $null
+    if ($isDefenderTest) { $defenderBefore = Show-DefenderState 'before' }
     $start = Get-UtcStamp
     $status = 'executed'
     $errorText = $null
     try {
-        Invoke-AtomicTest $t.technique -TestNames $t.atomic_test_name
-        # Cleanup is part of the test: T1136.001's delete step is what produces Event 4726.
-        Invoke-AtomicTest $t.technique -TestNames $t.atomic_test_name -Cleanup
+        Invoke-AtomicTest $atomicId -TestNames $t.atomic_test_name
+        # Cleanup is part of the test: T1136.001's delete step is what produces Event 4726,
+        # and the Defender test's cleanup turns every protection back on.
+        Invoke-AtomicTest $atomicId -TestNames $t.atomic_test_name -Cleanup
     }
     catch {
         $status = 'error'
@@ -101,14 +139,22 @@ foreach ($t in $tests) {
         Write-Warning "Test raised an error: $errorText"
     }
     $end = Get-UtcStamp
+    if ($isDefenderTest) {
+        $after = Show-DefenderState 'after cleanup'
+        if ($after -and -not $after.RealTimeProtectionEnabled) {
+            Write-Warning 'Defender real-time protection is still OFF after cleanup. Turn it back on in Windows Security > Virus & threat protection, then check with Get-MpComputerStatus.'
+        }
+    }
     $results += [ordered]@{
         id         = $t.id
         technique  = $t.technique
+        atomic_id  = $atomicId
         atomic_test_name = $t.atomic_test_name
         start_utc  = $start
         end_utc    = $end
         status     = $status
         error      = $errorText
+        defender_tamper_protected = if ($defenderBefore) { [bool]$defenderBefore.IsTamperProtected } else { $null }
     }
     if ($i -lt $tests.Count -and $PauseSeconds -gt 0) {
         Write-Host "Waiting $PauseSeconds s before the next test..."
