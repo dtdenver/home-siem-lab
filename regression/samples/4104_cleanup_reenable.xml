@@ -1,0 +1,4 @@
+<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-PowerShell' Guid='{a0c1853b-5c40-4b15-8766-3cf1c58f985a}'/><EventID>4104</EventID><Version>1</Version><Level>5</Level><Task>2</Task><Opcode>15</Opcode><Keywords>0x0</Keywords><TimeCreated SystemTime='2026-12-20T20:00:00.0000000Z'/><EventRecordID>1002</EventRecordID><Correlation/><Execution ProcessID='4242' ThreadID='4243'/><Channel>Microsoft-Windows-PowerShell/Operational</Channel><Computer>VICTIM-PC</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='MessageNumber'>1</Data><Data Name='MessageTotal'>1</Data><Data Name='ScriptBlockText'>&amp; {Set-MpPreference -DisableRealtimeMonitoring 0
+Set-MpPreference -DisableBehaviorMonitoring 0
+Set-MpPreference -DisableScriptScanning 0
+Set-MpPreference -DisableBlockAtFirstSeen 0}</Data><Data Name='ScriptBlockId'>7d3a1c2e-0000-4000-8000-000000000002</Data><Data Name='Path'></Data></EventData></Event>

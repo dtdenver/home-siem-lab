@@ -9,6 +9,14 @@ Outputs a pass/fail table, a dated Markdown report and a JSON result, and exits
 with 0 when every test passed, 1 when any failed, and 2 on a setup error. That exit
 code makes it usable from a scheduled job or CI.
 
+Expected rules marked "required": false are outcome rules (for example, whether Tamper
+Protection blocked a change). They are reported but do not affect the pass/fail result.
+
+A test with a "prevention" entry has a second acceptable outcome. If the atomic could not
+start and Defender logged that it detected and stopped a threat during that test, the result
+is PREVENTED: the attack never ran, so there was nothing for the detection rule to see. It is
+counted separately from a pass, because the detection rule itself was not exercised.
+
 Also checks:
   * False positives: the custom rules must NOT fire on the control laptop during the run.
   * Clock skew: compares each alert's endpoint event time with the manager's timestamp,
@@ -108,6 +116,18 @@ class Indexer:
         with urllib.request.urlopen(req, context=self.ctx, timeout=30) as resp:
             return json.load(resp)
 
+    def fetch_rule(self, index: str, agent: str, rule_id: str,
+                   start: datetime, end: datetime) -> list[dict]:
+        """Return up to 200 matching alerts for one rule on one agent in a window."""
+        res = self.search(index, {
+            "size": 200, "sort": [{"timestamp": {"order": "asc"}}],
+            "_source": ["timestamp", "rule.id", "data.win.system.systemTime", "data.win.eventdata"],
+            "query": {"bool": {"filter": [
+                {"term": {"agent.name": agent}}, {"term": {"rule.id": rule_id}},
+                {"range": {"timestamp": {"gte": to_millis(start), "lte": to_millis(end),
+                                         "format": "epoch_millis"}}}]}}})
+        return [h["_source"] for h in res["hits"]["hits"]]
+
     def find_rule(self, index: str, agent: str, rule_id: str,
                   start: datetime, end: datetime) -> tuple[int, dict | None]:
         """Return (hit count, earliest matching alert) for one rule on one agent in a window."""
@@ -129,6 +149,35 @@ class Indexer:
         count = total["value"] if isinstance(total, dict) else int(total)
         hits = res["hits"]["hits"]
         return count, (hits[0]["_source"] if hits else None)
+
+
+def dig(alert: dict, *keys: str) -> str:
+    """Nested lookup that returns '' when any level is missing."""
+    cur: object = alert
+    for k in keys:
+        cur = cur.get(k) if isinstance(cur, dict) else None
+    return cur if isinstance(cur, str) else ""
+
+
+def check_prevention(idx: Indexer, index: str, agent: str, rules: dict, window: tuple,
+                     started: datetime, before: datetime) -> dict | None:
+    """Return the Defender detection that stopped this test, or None.
+
+    Test windows overlap because of the slack, so a block during one test could be credited
+    to its neighbour. The detection is therefore matched on the endpoint's own event time,
+    which uses the same clock as the manifest, and paired with its action by Detection ID.
+    """
+    def detection_id(a: dict) -> str:
+        return dig(a, "data", "win", "eventdata", "detection ID").lower()
+
+    stopped = {detection_id(a) for a in idx.fetch_rule(index, agent, rules["stopped_rule"], *window)}
+    stopped.discard("")
+    for a in idx.fetch_rule(index, agent, rules["detected_rule"], *window):
+        when = dig(a, "data", "win", "system", "systemTime")
+        if when and started <= parse_ts(when) < before and detection_id(a) in stopped:
+            return {"threat": dig(a, "data", "win", "eventdata", "threat Name") or "unnamed threat",
+                    "detected_utc": when, "rules": [rules["detected_rule"], rules["stopped_rule"]]}
+    return None
 
 
 def clock_skew_seconds(alert: dict) -> float | None:
@@ -173,17 +222,36 @@ def main() -> int:
         window = (parse_ts(r["start_utc"]) - pre, parse_ts(r["end_utc"]) + post)
         for rule in t["expected_rules"]:
             checks.append({"test": t, "run": r, "rule": rule, "window": window,
-                           "count": 0, "first": None})
+                           "required": rule.get("required", True), "count": 0, "first": None})
 
-    # Poll until every check has a hit or we run out of patience (alerts can lag).
+    # Tests that could not start and may instead have been prevented by Defender. A test owns
+    # the time from its own start until the next test starts.
+    starts = sorted(parse_ts(r["start_utc"]) for r in manifest["tests"])
+    prevented: dict[str, dict] = {}
+    blockable = []
+    for t in tests:
+        r = runs[t["id"]]
+        if t.get("prevention") and r["status"] == "error":
+            began, ended = parse_ts(r["start_utc"]), parse_ts(r["end_utc"])
+            later = [s for s in starts if s > began]
+            blockable.append((t, (began - pre, ended + post), began,
+                              later[0] if later else ended + post))
+
+    # Poll until every required check has a hit or we run out of patience (alerts can lag).
+    # Optional (outcome) rules are queried on every pass but never keep the poll going.
     deadline = time.monotonic() + args.wait
     try:
         while True:
-            pending = [c for c in checks if c["count"] == 0]
-            for c in pending:
+            for c in [c for c in checks if c["count"] == 0]:
                 c["count"], c["first"] = idx.find_rule(args.index, victim, c["rule"]["rule_id"],
                                                        *c["window"])
-            pending = [c for c in checks if c["count"] == 0]
+            for t, window, began, before in blockable:
+                if t["id"] not in prevented:
+                    hit = check_prevention(idx, args.index, victim, t["prevention"], window, began, before)
+                    if hit:
+                        prevented[t["id"]] = hit
+            pending = [c for c in checks if c["count"] == 0 and c["required"]
+                       and c["test"]["id"] not in prevented]
             if not pending or time.monotonic() >= deadline:
                 break
             print(f"  {len(pending)} rule check(s) still waiting for alerts; "
@@ -208,14 +276,17 @@ def main() -> int:
     results = []
     for t in tests:
         tc = [c for c in checks if c["test"] is t]
-        passed = all(c["count"] > 0 for c in tc)
+        passed = all(c["count"] > 0 for c in tc if c["required"])
+        block = None if passed else prevented.get(t["id"])
         results.append({
+            "outcome": "PASS" if passed else "PREVENTED" if block else "FAIL",
+            "prevented_by": block,
             "id": t["id"], "technique": t["technique"], "technique_name": t["technique_name"],
             "detection_type": t["detection_type"], "atomic_status": runs[t["id"]]["status"],
             "passed": passed, "what_it_proves": t["what_it_proves"],
             "rules": [{
                 "rule_id": c["rule"]["rule_id"], "description": c["rule"]["description"],
-                "fired": c["count"] > 0, "hits": c["count"],
+                "required": c["required"], "fired": c["count"] > 0, "hits": c["count"],
                 "first_alert_utc": c["first"]["timestamp"] if c["first"] else None,
                 "clock_skew_s": clock_skew_seconds(c["first"]) if c["first"] else None,
             } for c in tc],
@@ -226,15 +297,18 @@ def main() -> int:
         "run_id": manifest["run_id"],
         "checked_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tests_passed": sum(r["passed"] for r in results),
+        "tests_prevented": sum(r["outcome"] == "PREVENTED" for r in results),
         "tests_total": len(results),
-        "rules_fired": sum(r["fired"] for res in results for r in res["rules"]),
-        "rules_total": sum(len(res["rules"]) for res in results),
+        "rules_fired": sum(r["fired"] for res in results for r in res["rules"] if r["required"]),
+        "rules_total": sum(r["required"] for res in results for r in res["rules"]),
+        "optional_rules_fired": [r["rule_id"] for res in results for r in res["rules"]
+                                 if not r["required"] and r["fired"]],
         "not_run": not_run,
         "false_positives": fp,
         "fp_clean": all(f["count"] == 0 for f in fp),
         "max_clock_skew_s": max(skews) if skews else None,
     }
-    all_ok = (summary["tests_passed"] == summary["tests_total"]
+    all_ok = (summary["tests_passed"] + summary["tests_prevented"] == summary["tests_total"]
               and summary["fp_clean"] and not not_run)
 
     print_console(summary, results, control is not None)
@@ -243,19 +317,31 @@ def main() -> int:
 
 
 # ---------------------------------------------------------------- output
+def rule_label(r: dict) -> str:
+    if not r["required"]:
+        return f"{r['rule_id']} (optional{'' if r['fired'] else ', not seen'})"
+    return f"{r['rule_id']}{'' if r['fired'] else ' (missing)'}"
+
+
 def print_console(summary: dict, results: list, has_control: bool) -> None:
     print()
     print(f"Detection regression run {summary['run_id']}")
     print("-" * 78)
     for res in results:
-        mark = "PASS" if res["passed"] else "FAIL"
-        rules = ", ".join(f"{r['rule_id']}{'' if r['fired'] else ' (missing)'}" for r in res["rules"])
+        mark = res["outcome"]
+        rules = ", ".join(rule_label(r) for r in res["rules"])
         print(f"  [{mark}] {res['technique']:<10} {res['id']:<34} rules: {rules}")
+        if res["outcome"] == "PREVENTED":
+            print(f"         Defender stopped it before it ran: {res['prevented_by']['threat']} "
+                  f"(rules {', '.join(res['prevented_by']['rules'])})")
     for tid in summary["not_run"]:
         print(f"  [SKIP] {tid} was not in the manifest")
     print("-" * 78)
     print(f"  Score: {summary['tests_passed']}/{summary['tests_total']} tests passed, "
+          f"{summary['tests_prevented']} prevented by Defender, "
           f"{summary['rules_fired']}/{summary['rules_total']} expected rules fired")
+    if summary["optional_rules_fired"]:
+        print(f"  Optional outcome rules seen: {', '.join(summary['optional_rules_fired'])}")
     if has_control:
         status = "clean" if summary["fp_clean"] else "CUSTOM RULES FIRED ON CONTROL"
         print(f"  Control laptop false-positive check: {status}")
@@ -276,6 +362,7 @@ def write_reports(report_dir: Path, summary: dict, results: list, has_control: b
         "",
         f"**Result: {'PASS' if all_ok else 'FAIL'}** · "
         f"{summary['tests_passed']}/{summary['tests_total']} tests passed · "
+        f"{summary['tests_prevented']} prevented by Defender · "
         f"{summary['rules_fired']}/{summary['rules_total']} expected rules fired",
         "",
         f"Checked at {summary['checked_at_utc']} (UTC).",
@@ -286,11 +373,12 @@ def write_reports(report_dir: Path, summary: dict, results: list, has_control: b
     for res in results:
         for n, r in enumerate(res["rules"]):
             lines.append("| {} | {} | {} | {} | {} {} | {} | {} |".format(
-                ("✅ PASS" if res["passed"] else "❌ FAIL") if n == 0 else "",
+                {"PASS": "✅ PASS", "PREVENTED": "🛡 PREVENTED", "FAIL": "❌ FAIL"}[res["outcome"]] if n == 0 else "",
                 res["technique"] if n == 0 else "",
                 res["id"] if n == 0 else "",
                 res["detection_type"] if n == 0 else "",
-                r["rule_id"], "" if r["fired"] else "(missing)",
+                r["rule_id"], ("(optional)" if r["fired"] else "(optional, not seen)")
+                if not r["required"] else ("" if r["fired"] else "(missing)"),
                 r["hits"], r["first_alert_utc"] or "-"))
     for tid in summary["not_run"]:
         lines.append(f"| ⏭ SKIP | | {tid} | | not in this run's manifest | | |")
@@ -303,17 +391,28 @@ def write_reports(report_dir: Path, summary: dict, results: list, has_control: b
             lines.append(f"- **False positives:** custom rules fired on the control laptop: {bad}.")
     else:
         lines.append("- **False positives:** not checked (WAZUH_CONTROL_AGENT not set).")
+    if summary["optional_rules_fired"]:
+        lines.append(f"- **Optional outcome rules seen:** {', '.join(summary['optional_rules_fired'])} "
+                     "(reported only, not scored).")
     if summary["max_clock_skew_s"] is not None:
         lines.append(f"- **Clock skew:** largest gap between endpoint event time and manager "
                      f"timestamp was {summary['max_clock_skew_s']:.0f}s.")
     lines += ["", "## What each test proves", ""]
     for res in results:
         lines.append(f"- **{res['technique']}, {res['technique_name']}:** {res['what_it_proves']}")
-    failed = [res for res in results if not res["passed"]]
+    blocked = [res for res in results if res["outcome"] == "PREVENTED"]
+    if blocked:
+        lines += ["", "## Prevented by Defender", "",
+                  "These attacks never started, so their detection rules were not exercised in this run.", ""]
+        for res in blocked:
+            b = res["prevented_by"]
+            lines.append(f"- `{res['id']}`: Defender detected and stopped `{b['threat']}` "
+                         f"(rules {', '.join(b['rules'])}).")
+    failed = [res for res in results if res["outcome"] == "FAIL"]
     if failed:
         lines += ["", "## Failures to investigate", ""]
         for res in failed:
-            missing = ", ".join(r["rule_id"] for r in res["rules"] if not r["fired"])
+            missing = ", ".join(r["rule_id"] for r in res["rules"] if r["required"] and not r["fired"])
             lines.append(f"- `{res['id']}`: rule(s) {missing} did not fire "
                          f"(Atomic run status: {res['atomic_status']}).")
     lines.append("")

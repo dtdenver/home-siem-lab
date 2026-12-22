@@ -1,6 +1,8 @@
 # Secrets — never commit
-.env
-triage/.env
+.env*
+triage/.env*
+regression/.env*
+regression/runs/
 
 # Triage output (may contain host/user detail; commit only redacted samples by hand)
 triage/triage-reports/*.md

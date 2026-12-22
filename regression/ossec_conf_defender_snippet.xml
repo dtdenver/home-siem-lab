@@ -1,0 +1,17 @@
+<!--
+  Add inside the <ossec_config> block of C:\Program Files (x86)\ossec-agent\ossec.conf
+  on the victim laptop AND the control laptop (the control laptop needs it for the
+  false-positive check), next to the existing Sysmon and PowerShell <localfile> entries.
+  Then restart the agent:  Restart-Service -Name wazuh
+
+  Needed for rules 100104 (Event 5001) and 100105 (Event 5013).
+  Rule 100103 uses the PowerShell/Operational channel the agents already collect for 100101.
+
+  Alternative: add the same <localfile> block to the manager's
+  /var/ossec/etc/shared/default/agent.conf (inside <agent_config os="Windows">) to push it
+  to every Windows agent centrally.
+-->
+<localfile>
+  <location>Microsoft-Windows-Windows Defender/Operational</location>
+  <log_format>eventchannel</log_format>
+</localfile>
