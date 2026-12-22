@@ -11,10 +11,10 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
 
 - **SIEM deployment and operation** — Wazuh server, indexer, and dashboard on Ubuntu;
   agents and Sysmon on Windows endpoints.
-- **Detection engineering** — three custom Wazuh rules, each written to close a specific
-  gap in the built-in ruleset, every one tested against a live attack simulation and
-  mapped to MITRE ATT&CK.
-- **Adversary emulation** — six techniques run with Atomic Red Team, evidence located in
+- **Detection engineering** — five custom detections (12 Wazuh rules), each written to close
+  a specific gap in the built-in ruleset, tested against live attack simulations, and
+  mapped to MITRE ATT&CK where the alert shows a technique.
+- **Adversary emulation** — seven attack simulations run with Atomic Red Team, evidence located in
   the SIEM for each.
 - **Applied AI, done responsibly** — a Python triage tool that sends alerts to a *local*
   LLM (Ollama) for assessment, so sensitive logs never go to a cloud service. The write-up
@@ -22,34 +22,55 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
 - **Real troubleshooting** — VM clock drift hiding alerts, antivirus blocking tooling,
   Windows LSASS protection defeating a credential dump, and a false-positive storm from a
   single benign install. All documented, because that is the actual job.
-- **Detection Regression testing** — an automated regression suite that proves every
-  rule still fires, not just that it fired once.
+- **Detection regression testing** — an automated suite that reruns the attacks, checks that
+  the detections still fire, and separates "the detection missed it" from "the attack was
+  prevented".
 
-## The three custom detections
+## The five custom detections
 
 | Rule | Detects | Log source | Gap it closes | ATT&CK |
 |------|---------|-----------|---------------|--------|
 | **100100** | PowerShell run with `-EncodedCommand` / `-enc` / `-e` | Sysmon Event 1 | Built-in rule 92057 only fires when the parent is `powershell.exe`; this catches other parents such as `cmd.exe` | T1059.001, T1027 |
 | **100101** | Script blocks containing offensive-tool cmdlet names (`Invoke-Mimikatz`, `Get-GPPPassword`, …) | PowerShell Event 4104 | No built-in rule alerted on these names at all | T1059.001 |
 | **100102** | LSASS dump via `comsvcs.dll MiniDump` | Sysmon Event 1 (command line) | Detects the attack by its command line, so it fires even when the dump itself is blocked | T1003.001 |
+| **100103** to **100105** | Attempts to switch off Microsoft Defender with `Set-MpPreference` (100103), real-time protection turned off (100104), Tamper Protection blocking a change (100105) | PowerShell Event 4104, Defender Events 5001 and 5013 | Built-in Defender rules read only the Sysmon command line, and miss the attempt when PowerShell launches PowerShell | T1562.001 (T1685 in current ATT&CK) |
+| **100106** to **100111** | Threats Defender blocked, by name and technique (100106, 100109 to 100111), and whether each was stopped (100107) or not confirmed stopped (100108) | Defender Events 1116 to 1119 | The built-in rule gives the same level 3 alert whether a threat was quarantined or allowed, and doesn't name it | T1003.001, T1059.001, T1562.001 |
 
-Full write-ups are in [`detections/`](detections/). The rules themselves are in
-[`rules/local_rules.xml`](rules/local_rules.xml).
+Write-ups for 100100 to 100102 and 100106 to 100111 are in [`detections/`](detections/). The
+write-up for 100103 to 100105 is in
+[`regression/T1562.001-defender-tamper.md`](regression/T1562.001-defender-tamper.md). The rules
+themselves are in [`rules/`](rules/).
+
+100104, 100106 and 100108 have only fired on sample events so far: no live run has turned
+Defender off mid-test, triggered a threat outside the three mapped techniques, or let a threat
+through.
 
 ## Detection regression testing
 
 Detections can silently break when rules, agents, or Sysmon configs change.
 [`regression/`](regression/) reruns all six Atomic tests,
+[`regression/`](regression/) reruns all seven Atomic tests,
 then queries the Wazuh indexer to confirm each expected rule fired during
 its test window. It prints a pass/fail score, writes a Markdown report, and
 exits non-zero on failure, so it can run on a schedule. It also checks that
 the custom rules stay silent on a clean control machine (no false positives)
 and measures clock drift between the endpoint and the SIEM.
 
+The same seven attacks, run with Microsoft Defender's protections off and then on
+(December 21, 2026):
+
+| Defender on the victim | Detected | Prevented and logged | Missed | False positives | Report |
+|---|---|---|---|---|---|
+| Real-time and Tamper Protection off | 7 | 0 | 0 | 0 | [20261221-184238](regression/reports/regression-20261221-184238.md) |
+| Real-time and Tamper Protection on | 4 | 3 | 0 | 0 | [20261221-222135](regression/reports/regression-20261221-222135.md) |
+
+A test only counts as prevented when Defender's own log shows it detected that technique
+during that test and stopped it.
+
 ## Attack simulations
 
-Six techniques were run on an isolated victim laptop. Three were caught by Wazuh's
-built-in rules; three exposed gaps that became the custom rules above. Full results,
+Seven attack simulations were run on an isolated victim laptop. Three were caught by Wazuh's
+built-in rules; four exposed gaps that became custom rules above. Full results for the first six,
 including the LSASS test the operating system blocked, are in
 [`attack-simulations/results.md`](attack-simulations/results.md).
 
@@ -59,8 +80,9 @@ including the LSASS test the operating system blocked, are in
 | T1053.005 — scheduled task | Caught by built-in rules (Event 4698 / schtasks) |
 | T1547.001 — Run-key persistence | Caught by built-in rules (Sysmon Event 13) |
 | T1059.001 — encoded PowerShell | **Custom rule 100100** |
-| T1059.001 — offensive cmdlet names | **Custom rule 100101** |
-| T1003.001 — LSASS dump (comsvcs) | **Custom rule 100102**; dump also blocked by Windows RunAsPPL |
+| T1059.001 — offensive cmdlet names | **Custom rule 100101**; **100110** when Defender blocks it before launch |
+| T1003.001 — LSASS dump (comsvcs) | **Custom rule 100102**; dump also blocked by Windows RunAsPPL. **100109** when Defender blocks it before launch |
+| T1562.001 / T1685 — turn off Microsoft Defender | **Custom rules 100103 and 100105**; **100111** when Defender blocks it before launch |
 
 ## AI triage
 
@@ -83,6 +105,16 @@ What the triage runs taught me, documented honestly:
 - **Clock drift hides alerts.** The Wazuh VM's clock fell ~44 minutes behind after the
   host slept, so every alert was timestamped in the past and "Last 15 minutes" searches
   found nothing. Fixed with NTP (`timedatectl set-ntp true`).
+- **Fixing it once wasn't enough.** The clock drifted twice more, after a checkpoint restore
+  and most likely after Hyper-V paused the VM. The lasting fix was letting chrony step the
+  clock at any time (`makestep 1 -1`). The regression README has the
+  [incident write-ups](regression/README.md#incidents).
+- **A failed detection test can mean the attack was prevented.** With Defender on, some
+  attacks were refused before they started, so there was no process or script for the
+  detection rules to see. Detection 5 reads Defender's own log to prove the block.
+- **Antivirus verdicts change.** Defender let the tampering test start one day and blocked it
+  the next, using a machine-learning verdict (`!ml`). The rules match the event and the
+  command line, not the threat name.
 - **The default Sysmon config doesn't watch LSASS.** SwiftOnSecurity's config ships with
   ProcessAccess (Event 10) disabled because it's noisy. Credential-theft visibility
   required enabling it narrowed to `lsass.exe` — which also activated a *built-in* Wazuh
@@ -100,9 +132,9 @@ Setup runbooks are in [`docs/`](docs/).
 ```
 home-siem-lab/
 ├── docs/                  setup runbooks, architecture diagram, screenshots
-├── detections/            one write-up per custom rule
-├── regression/            regression testing
-├── rules/                 local_rules.xml (the three custom rules)
+├── detections/            write-ups for the custom detections
+├── regression/            regression suite, reports, sample events, incident log
+├── rules/                 the custom Wazuh rules, one file per later detection
 ├── attack-simulations/    results, the DQL queries used, the Get-Atomic helper
 ├── triage/                the local-AI triage tool
 └── sysmon/                notes on the Sysmon config change for LSASS visibility
@@ -110,7 +142,7 @@ home-siem-lab/
 
 ## Stack
 
-Wazuh 4.x · Ubuntu Server 24.04 (Hyper-V VM) · Sysmon + SwiftOnSecurity config ·
+Wazuh 4.14 · Ubuntu Server 24.04 (Hyper-V VM) · Sysmon + SwiftOnSecurity config ·
 Windows 11 · Atomic Red Team · MITRE ATT&CK · Python · Ollama (llama3) · Mac Mini
 
 ---
