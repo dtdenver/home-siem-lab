@@ -49,6 +49,7 @@ through.
 ## Detection regression testing
 
 Detections can silently break when rules, agents, or Sysmon configs change.
+[`regression/`](regression/) reruns all six Atomic tests,
 [`regression/`](regression/) reruns all seven Atomic tests,
 then queries the Wazuh indexer to confirm each expected rule fired during
 its test window. It prints a pass/fail score, writes a Markdown report, and

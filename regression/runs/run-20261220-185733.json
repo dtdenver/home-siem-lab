@@ -1,0 +1,62 @@
+﻿{
+    "run_id":  "20261220-185733",
+    "host":  "ENVY2",
+    "started_utc":  "2026-12-20T18:57:33Z",
+    "ended_utc":  "2026-12-20T19:00:09Z",
+    "tests":  [
+                  {
+                      "id":  "T1136.001-local-account",
+                      "technique":  "T1136.001",
+                      "atomic_test_name":  "Create a new user in a command prompt",
+                      "start_utc":  "2026-12-20T18:57:33Z",
+                      "end_utc":  "2026-12-20T18:57:35Z",
+                      "status":  "executed",
+                      "error":  null
+                  },
+                  {
+                      "id":  "T1053.005-scheduled-task",
+                      "technique":  "T1053.005",
+                      "atomic_test_name":  "Scheduled Task Startup Script",
+                      "start_utc":  "2026-12-20T18:58:05Z",
+                      "end_utc":  "2026-12-20T18:58:05Z",
+                      "status":  "executed",
+                      "error":  null
+                  },
+                  {
+                      "id":  "T1547.001-run-key",
+                      "technique":  "T1547.001",
+                      "atomic_test_name":  "Reg Key Run",
+                      "start_utc":  "2026-12-20T18:58:35Z",
+                      "end_utc":  "2026-12-20T18:58:36Z",
+                      "status":  "executed",
+                      "error":  null
+                  },
+                  {
+                      "id":  "T1059.001-encoded-powershell",
+                      "technique":  "T1059.001",
+                      "atomic_test_name":  "PowerShell Command Execution",
+                      "start_utc":  "2026-12-20T18:59:06Z",
+                      "end_utc":  "2026-12-20T18:59:07Z",
+                      "status":  "executed",
+                      "error":  null
+                  },
+                  {
+                      "id":  "T1059.001-offensive-cmdlets",
+                      "technique":  "T1059.001",
+                      "atomic_test_name":  "PowerShell Invoke Known Malicious Cmdlets",
+                      "start_utc":  "2026-12-20T18:59:37Z",
+                      "end_utc":  "2026-12-20T18:59:38Z",
+                      "status":  "executed",
+                      "error":  null
+                  },
+                  {
+                      "id":  "T1003.001-lsass-comsvcs",
+                      "technique":  "T1003.001",
+                      "atomic_test_name":  "Dump LSASS.exe Memory using comsvcs.dll",
+                      "start_utc":  "2026-12-20T19:00:08Z",
+                      "end_utc":  "2026-12-20T19:00:09Z",
+                      "status":  "executed",
+                      "error":  null
+                  }
+              ]
+}
