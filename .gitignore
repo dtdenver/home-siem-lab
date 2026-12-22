@@ -1,11 +1,13 @@
 # Secrets — never commit
-.env
-triage/.env
-regression/.env
-runs/
+.env*
+.env.example
+regression/runs/
+regression/.env*
+
 
 # Triage output (may contain host/user detail; commit only redacted samples by hand)
 triage/triage-reports/*.md
+triage/.env.example
 
 # Python
 __pycache__/

@@ -33,12 +33,13 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
 | **100100** | PowerShell run with `-EncodedCommand` / `-enc` / `-e` | Sysmon Event 1 | Built-in rule 92057 only fires when the parent is `powershell.exe`; this catches other parents such as `cmd.exe` | T1059.001, T1027 |
 | **100101** | Script blocks containing offensive-tool cmdlet names (`Invoke-Mimikatz`, `Get-GPPPassword`, …) | PowerShell Event 4104 | No built-in rule alerted on these names at all | T1059.001 |
 | **100102** | LSASS dump via `comsvcs.dll MiniDump` | Sysmon Event 1 (command line) | Detects the attack by its command line, so it fires even when the dump itself is blocked | T1003.001 |
-| **100103** to **100105** | Attempts to switch off Microsoft Defender with `Set-MpPreference` (100103), real-time protection turned off (100104), Tamper Protection blocking a change (100105) | PowerShell Event 4104, Defender Events 5001 and 5013 | Built-in Defender rules read only the Sysmon command line, and miss the attempt when PowerShell launches PowerShell | T1562.001 (T1685 in current ATT&CK) |
+| **100103** to **100105** | Defender switched off with `Set-MpPreference` (attempt), real-time protection off (5001), Tamper Protection block (5013) | PowerShell Event 4104, Defender Events 5001 and 5013 | Built-in 92007 to 92015 read only the Sysmon command line, and a PowerShell parent makes the event match 92027 instead; 4104 sees the attempt however PowerShell was launched, even when Tamper Protection blocks it | T1562.001 (T1685) |
 | **100106** to **100111** | Threats Defender blocked, by name and technique (100106, 100109 to 100111), and whether each was stopped (100107) or not confirmed stopped (100108) | Defender Events 1116 to 1119 | The built-in rule gives the same level 3 alert whether a threat was quarantined or allowed, and doesn't name it | T1003.001, T1059.001, T1562.001 |
+
 
 Write-ups for 100100 to 100102 and 100106 to 100111 are in [`detections/`](detections/). The
 write-up for 100103 to 100105 is in
-[`regression/T1562.001-defender-tamper.md`](regression/T1562.001-defender-tamper.md). The rules
+[`detections/T1562.001-defender-tamper.md`](detections/T1562.001-defender-tamper.md). The rules
 themselves are in [`rules/`](rules/).
 
 100104, 100106 and 100108 have only fired on sample events so far: no live run has turned
