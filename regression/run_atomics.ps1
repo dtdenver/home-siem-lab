@@ -77,6 +77,15 @@ function Show-DefenderState($label) {
     }
 }
 
+# Lists every Defender exclusion as "type: value", so leftovers can be spotted after cleanup.
+# Needs an elevated session: without one, Defender hides the values.
+function Get-ExclusionList {
+    try { $p = Get-MpPreference } catch { return @() }
+    foreach ($kind in 'ExclusionPath', 'ExclusionExtension', 'ExclusionProcess', 'ExclusionIpAddress') {
+        foreach ($value in @($p.$kind)) { if ($value) { "${kind}: $value" } }
+    }
+}
+
 # --- Safety checks -----------------------------------------------------------
 if ($env:COMPUTERNAME -ne $ExpectedHost) {
     Write-Error "This computer is '$($env:COMPUTERNAME)', not the victim '$ExpectedHost'. Refusing to run attack simulations here."
@@ -123,7 +132,11 @@ foreach ($t in $tests) {
     $atomicId = Resolve-AtomicId $t
     $isDefenderTest = $t.id -like '*defender*'
     $defenderBefore = $null
-    if ($isDefenderTest) { $defenderBefore = Show-DefenderState 'before' }
+    $exclusionsBefore = @()
+    if ($isDefenderTest) {
+        $defenderBefore = Show-DefenderState 'before'
+        $exclusionsBefore = @(Get-ExclusionList)
+    }
     $start = Get-UtcStamp
     $status = 'executed'
     $errorText = $null
@@ -143,6 +156,10 @@ foreach ($t in $tests) {
         $after = Show-DefenderState 'after cleanup'
         if ($after -and -not $after.RealTimeProtectionEnabled) {
             Write-Warning 'Defender real-time protection is still OFF after cleanup. Turn it back on in Windows Security > Virus & threat protection, then check with Get-MpComputerStatus.'
+        }
+        $leftover = @(Get-ExclusionList | Where-Object { $exclusionsBefore -notcontains $_ })
+        if ($leftover.Count -gt 0) {
+            Write-Warning "Cleanup left a Defender exclusion behind: $($leftover -join '; '). Remove it with Remove-MpPreference."
         }
     }
     $results += [ordered]@{

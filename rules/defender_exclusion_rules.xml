@@ -1,0 +1,72 @@
+<!--
+  Custom detection 6: Microsoft Defender exclusions
+  Append to /var/ossec/etc/rules/local_rules.xml, below rules 100106-100111.
+
+  100112  ATTEMPT  PowerShell script block (Event 4104) adds a Defender exclusion.
+  100113  WORKED   Defender's configuration now holds a new exclusion (Defender Event 5007).
+  100114  UNDONE   An exclusion was removed (Defender Event 5007). Closes the exposure window.
+  100115  BLOCKED  Defender detected a command that adds an exclusion (Defender Event 1116).
+
+  MITRE ATTACK: adding an exclusion is T1685 Disable or Modify Tools (T1562.001 in Wazuh 4.x's
+  database, so that is the tag used here). Hiding files in an exclusion that already exists is
+  T1564.012 File/Path Exclusions, the step this detection warns about. Wazuh 4.14.9's MITRE
+  database has no T1564.012 entry.
+
+  Needs the "Microsoft-Windows-Windows Defender/Operational" channel (already set up for 100105).
+-->
+<group name="local,windows,windows_defender,defender_exclusion,">
+
+  <!--
+    100112: the command, however PowerShell was started. It matches Add- or Set-MpPreference with
+    any -Exclusion parameter, or the same call made through WMI/CIM. The lookahead stops the match
+    from running on into a later command, so "Set-MpPreference ...; Remove-MpPreference
+    -ExclusionPath ..." does not fire. Wazuh stores a line break as the two characters \n, so there is
+    no word boundary in front of a command that starts a line. Don't add \b before Add or Set.
+  -->
+  <rule id="100112" level="12">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?is)((Add|Set)-MpPreference\b(?:(?![a-z]+-MpPreference\b).)*?(\s|\\[nrt])-Exclus\w*|Invoke-(Cim|Wmi)Method\b(?=.*MSFT_MpPreference\b)(?=.*-(Method)?Name\s+\W*(Add|Set)\b).*Exclusion(Path|Extension|Process|IpAddress)\b)</field>
+    <options>no_full_log</options>
+    <description>Custom: PowerShell script block adds a Microsoft Defender exclusion (attempt)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+  <!--
+    100113: the result, whichever tool made the change (PowerShell, WMI, Windows Security, policy).
+    Built-in 62154 gives every Defender setting change the same level 5 alert and does not say
+    what changed. This one names the exclusion.
+  -->
+  <rule id="100113" level="13">
+    <if_sid>62154</if_sid>
+    <field name="win.eventdata.new Value" type="pcre2">(?i)\\Windows Defender\\+Exclusions\\+\w+\\+.</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender exclusion added: $(win.eventdata.new Value)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+  <!-- 100114: low level on purpose. With 100113 it shows how long the blind spot was open. -->
+  <rule id="100114" level="5">
+    <if_sid>62154</if_sid>
+    <field name="win.eventdata.old Value" type="pcre2">(?i)\\Windows Defender\\+Exclusions\\+\w+\\+.</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender exclusion removed: $(win.eventdata.old Value)</description>
+  </rule>
+
+  <!-- 100115: the "blocked before launch" twin of 100112. Rule 100107 or 100108 gives the outcome. -->
+  <rule id="100115" level="12">
+    <if_sid>100106</if_sid>
+    <field name="win.eventdata.path" type="pcre2">(?is)CmdLine:.*(Add|Set)-MpPreference\b(?:(?![a-z]+-MpPreference\b).)*?(\s|\\[nrt])-Exclus\w*</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender detected an attempt to add an exclusion ($(win.eventdata.threat Name))</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+</group>

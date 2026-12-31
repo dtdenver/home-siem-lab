@@ -85,7 +85,22 @@
         { "rule_id": "100105", "required": false, "description": "Custom, outcome: Tamper Protection blocked the change (Defender Event 5013). Expected only when Tamper Protection is on" }
       ],
       "what_it_proves": "Custom rule 100103 catches an attempt to switch off Defender from the script block log, which built-in 92007-92015 miss when PowerShell is the parent. The optional outcome rules record whether Defender was actually turned off or Tamper Protection stopped it."
+    },
+    {
+      "id": "T1562.001-defender-exclusion",
+      "technique": "T1562.001",
+      "technique_name": "Impair Defenses: Disable or Modify Tools, Defender exclusion (current ATT&CK: T1685)",
+      "atomic_test_name": "Tamper with Windows Defender Evade Scanning -Folder",
+      "prevention": { "detected_rule": "100115", "stopped_rule": "100107" },
+      "atomic_technique_ids": ["T1562.001", "T1685"],
+      "detection_type": "custom",
+      "expected_rules": [
+        { "rule_id": "100112", "description": "Custom: PowerShell adds a Defender exclusion (PowerShell Event 4104)" },
+        { "rule_id": "100113", "description": "Custom: Defender's configuration holds a new exclusion, named in the alert (Defender Event 5007)" },
+        { "rule_id": "100114", "required": false, "description": "Custom, outcome: the exclusion was removed (Defender Event 5007), fired by the cleanup step" }
+      ],
+      "what_it_proves": "Adding a Defender exclusion is caught twice: the command (100112) and the resulting change (100113), which built-in 62154 reports only as a generic level 5 configuration change."
     }
   ],
-  "custom_rule_ids": ["100100", "100101", "100102", "100103", "100104", "100105", "100106", "100107", "100108", "100109", "100110", "100111"]
+  "custom_rule_ids": ["100100", "100101", "100102", "100103", "100104", "100105", "100106", "100107", "100108", "100109", "100110", "100111", "100112", "100113", "100114", "100115"]
 }

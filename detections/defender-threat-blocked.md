@@ -93,6 +93,6 @@ tests passed and 3 prevented.
 ## Known limits
 
 - Third-party antivirus replaces Defender, so none of these rules can fire on such a host.
-- Defender exclusions produce no events at all.
+- Files in an excluded folder are never scanned, so they produce none of these events. Adding the exclusion does leave a trace: see [detection 6](T1562.001-defender-exclusion.md).
 - Real malware on a user's machine fires these rules too. That's intended, not a false positive.
 - Defender can write several events for one threat. Group them by Detection ID.

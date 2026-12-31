@@ -1,6 +1,6 @@
 # Detection regression test
 
-A repeatable test that proves the lab's detections still work. It reruns the seven Atomic
+A repeatable test that proves the lab's detections still work. It reruns the eight Atomic
 Red Team simulations on the isolated victim laptop, then asks the Wazuh indexer whether
 every expected rule fired, and produces a pass/fail score and a report.
 
@@ -30,7 +30,7 @@ credentials.
 | `check_detections.py` | Queries the indexer, scores the run, checks false positives and clock skew. Python standard library only. |
 | `.env.example` | Placeholder settings. Copy to `.env`, which is git-ignored. |
 | `replay_windows_event.py` | Replays saved Windows events through the manager's real Windows decoder, to unit-test a rule without running an attack. See [Testing a rule without an attack](#testing-a-rule-without-an-attack). |
-| `samples/` | Sample events for the replay tool: the Defender-tampering attempt, its cleanup (must not alert), Defender Events 5001 and 5013, and the Sysmon Event 1 that built-in rules mis-classify. Placeholder host names only. |
+| `samples/` | Sample events for the replay tool: the Defender-tampering attempt, its cleanup (must not alert), Defender Events 5001 and 5013, exclusion changes (Event 5007), threats Defender blocked, and the Sysmon Event 1 that built-in rules mis-classify. Placeholder host names only. |
 
 ## What each check covers
 
@@ -43,6 +43,7 @@ credentials.
 | PowerShell Invoke Known Malicious Cmdlets | T1059.001 PowerShell | **100101** (custom) | Script block logging (4104) still flows and the cmdlet-name rule still matches |
 | Dump LSASS.exe Memory using comsvcs.dll | T1003.001 LSASS Memory | **100102** (custom) | The attempt is detected even though RunAsPPL blocks the dump |
 | Tamper with Windows Defender ATP PowerShell | T1562.001 Impair Defenses: Disable or Modify Tools (T1685 in current ATT&CK) | **100103** (custom); optional 100104 / 100105 | An attempt to switch off Defender is caught from the script block log, whether or not Tamper Protection blocks it. If Defender stops PowerShell from starting at all, 100111 catches it instead |
+| Tamper with Windows Defender Evade Scanning -Folder | T1562.001 Impair Defenses: Disable or Modify Tools (T1685 in current ATT&CK) | **100112** and **100113** (custom); optional 100114 | A new Defender exclusion is caught both as a command and as a configuration change, and the alert names the excluded folder |
 
 **Optional outcome rules.** A rule marked `"required": false` in `expected_detections.json`
 is reported but not scored. The Defender test uses this for its two outcome rules, because
@@ -96,10 +97,10 @@ tests. Prerequisites were fetched during your original run; if one is missing, r
 
 **Lab baseline.** The victim runs Microsoft Defender with Tamper Protection and real-time
 protection on. The control laptop keeps Norton as a typical home-PC baseline, so Defender
-isn't active there and none of the rules built on Defender's log (100104 to 100111) can fire
-on it. The false-positive check is therefore only meaningful for 100100 to 100103.
+isn't active there and none of the rules built on Defender's log (100104 to 100111, 100113 to 100115) can fire
+on it. The false-positive check is therefore only meaningful for 100100 to 100103 and 100112.
 
-**For the full 7/7 run,** temporarily turn off Tamper Protection and real-time protection
+**For a full 8/8 run,** temporarily turn off Tamper Protection and real-time protection
 on the victim (Windows Security > Virus & threat protection > Manage settings), then turn
 both back on afterward. With them on, Defender blocks tests 5 and 6
 (`T1059.001-offensive-cmdlets` and `T1003.001-lsass-comsvcs`) before they start, so 100101
@@ -107,6 +108,13 @@ and 100102 have nothing to detect; those two should score `PREVENTED`, and 10010
 Protection blocks the change in test 7. Defender sometimes refuses to start test 7 too, and then
 it scores `PREVENTED` as well. With them off, expect 100104 and 100105 to show as
 "not seen", because there is no change to log or block. That doesn't affect the score.
+
+**The exclusion test.** Test 8 excludes `C:\Temp` from Defender scans for a few seconds, and its
+cleanup removes the exclusion. Tamper Protection doesn't stop this on a home PC, because
+Microsoft only protects exclusions on devices managed by Intune or Configuration Manager. If
+`C:\Temp` is already excluded on the victim, the test changes nothing and cleanup deletes your
+own exclusion, so check first with `Get-MpPreference | Select-Object Exclusion*`. The script
+warns if the test leaves an exclusion behind.
 
 To rerun one test: `.\run_atomics.ps1 -ExpectedHost <VICTIM_HOSTNAME> -Only T1059.001-encoded-powershell`
 
@@ -156,7 +164,7 @@ git add regression/ && git commit -m "Add detection regression test and first re
 | Every test fails | Agent disconnected, wrong `WAZUH_VICTIM_AGENT`, or the Wazuh VM clock drifted (`chronyc tracking`) |
 | Only Sysmon-based tests fail (92302, 100100, 100102) | Sysmon stopped or its config was replaced |
 | Only 60109/60111/60228 fail | Windows audit policy changed (`auditpol /get /category:*`) |
-| 100101 and 100102 both fail, and the manifest shows "Access is denied" for those tests | Defender blocked the tests before they started, so there was nothing to detect. See the 7/7 note in [step 2](#2-on-the-victim-laptop-elevated-powershell) |
+| 100101 and 100102 both fail, and the manifest shows "Access is denied" for those tests | Defender blocked the tests before they started, so there was nothing to detect. See the 8/8 note in [step 2](#2-on-the-victim-laptop-elevated-powershell) |
 | Only 100101 fails | PowerShell script block logging is off |
 | 100101 and 100103 both fail | Script block logging is off, or the agent stopped collecting `Microsoft-Windows-PowerShell/Operational` |
 | 100103 passes but 100104 and 100105 are both "not seen" | The agent isn't collecting `Microsoft-Windows-Windows Defender/Operational`, real-time protection was already off before the test, or Defender is passive or not running because another antivirus is active (`Get-MpComputerStatus`, look at `AMRunningMode` and `RealTimeProtectionEnabled`) |
@@ -174,7 +182,7 @@ On the Wazuh manager:
 
 ```bash
 sudo /var/ossec/framework/python/bin/python3 replay_windows_event.py samples/*.xml
-sudo tail -n 400 /var/ossec/logs/alerts/alerts.log | grep -E "Rule: (10010[3-9]|10011[01]|92027) "
+sudo tail -n 400 /var/ossec/logs/alerts/alerts.log | grep -E "Rule: (10010[3-9]|10011[0-5]|62154|92027) "
 ```
 
 The replayed alerts carry the manager's own agent (ID 000), so they never count toward a
@@ -195,6 +203,13 @@ Expected results (tested on Wazuh 4.14.9; the detection 4 samples also on 4.9.2)
 | `defender_1116_tamper.xml` | 100111 |
 | `defender_1117_blocked.xml` and all three `defender_1117_*_removed.xml` | 100107 |
 | `defender_1117_allowed.xml`, `defender_1117_action_error.xml`, `defender_1118_action_failed.xml` | 100108 |
+| `4104_add_exclusion.xml` | 100112 |
+| `4104_remove_exclusion.xml` | no alert (removing an exclusion makes the host safer) |
+| `defender_5007_exclusion_added.xml` | 100113 |
+| `defender_5007_exclusion_removed.xml` | 100114 |
+| `defender_5007_other_change.xml` | 62154 (built-in): other Defender setting changes must not fire 100113 |
+| `defender_1116_exclusion.xml` | 100115 |
+| `sysmon1_add_exclusion_powershell_parent.xml` | 92027 (built-in), which doesn't mention Defender. This is the gap 100112 closes |
 | `sysmon1_set_mppreference_powershell_parent.xml` | 92027 (built-in "PowerShell spawned PowerShell"), *not* Defender rule 92008. This is the gap 100103 closes |
 
 ## Incidents
@@ -270,4 +285,5 @@ detected) and 1117 (action taken), so the SIEM records the block and the suite c
 "prevented" from "missed". Run `20261221-222135`, with Defender fully on, scored PASS: 4 of 7
 tests passed and 3 were prevented (tests 5, 6 and 7), each matched to its own Defender
 detection, with no false positives and under 2 s of clock skew. See
-[detections/defender-threat-blocked.md](../detections/defender-threat-blocked.md).
+[detections/defender-threat-blocked.md](../detections/defender-threat-blocked.md). Run
+`20261231-222036` repeated this with test 8 added: 5 of 8 passed and the same 3 were prevented.
