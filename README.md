@@ -121,8 +121,8 @@ What the triage runs taught me, documented honestly:
   the next, using a machine-learning verdict (`!ml`). The rules match the event and the
   command line, not the threat name.
 - **Tamper Protection doesn't cover exclusions on an unmanaged PC.** Defender blocked three
-  attacks in the same run but let a command exclude a folder from scanning. The alert was the
-  only control that noticed.
+  attacks in the same run but let a command exclude a folder from scanning. Built-in
+  rule 62154 logs that only as a generic level 5 setting change; the custom rules name the folder.
 - **A rule can load cleanly and still miss the attack.** Wazuh stores line breaks in a script as
   the characters `\n`, which broke a word-boundary match in rule 100112. Replaying a sample
   event caught it before the rule was deployed.
