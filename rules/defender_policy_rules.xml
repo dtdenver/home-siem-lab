@@ -1,0 +1,96 @@
+<!--
+  Custom detection 7: Microsoft Defender turned off through policy registry values
+  Append to /var/ossec/etc/rules/local_rules.xml, below rules 100112-100115.
+
+  100116  ATTEMPT  PowerShell script block (Event 4104) writes a Disable... value under Defender's policy key.
+  100117  CHANGED  A Defender policy value was written or deleted (Sysmon Events 12 and 13). Base rule, low level.
+  100118  OFF      Same, and the new value turns a protection off.
+  100119  OFF      Same, and the new value turns off cloud protection.
+  100120  FLAGGED  Defender detected a command or registry value of this kind (Defender Event 1116).
+
+  MITRE ATTACK: T1685 Disable or Modify Tools (T1562.001 in Wazuh 4.x's database, so that is the
+  tag used here) and T1112 Modify Registry.
+
+  "Policy key" means HKLM\SOFTWARE\Policies\Microsoft\Windows Defender, where Group Policy keeps
+  its Defender settings. Any administrator can write there directly, without a domain or gpedit.
+
+  100117 to 100119 only see values that the Sysmon config logs. The stock SwiftOnSecurity config
+  logs DisableAntiSpyware, DisableAntiVirus, DisableRealtimeMonitoring and SpynetReporting.
+  See sysmon/defender-policy-note.md for the rest.
+-->
+<group name="local,windows,defender_policy,">
+
+  <!--
+    100116: the command, wherever the script came from. Path, value name and "1" must all sit in
+    the same command, in any order, so a script that only reads the key or sets values back to 0
+    does not fire. Wazuh doubles the backslashes in a path but stores a line break as one backslash
+    and a letter, so the pattern reads doubled backslashes as a unit. Otherwise the "\r" in
+    "\real-time protection" would look like a line break and the rule would miss it.
+  -->
+  <rule id="100116" level="12">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?is)((Set|New)-ItemProperty\b|(^|[\s;{(|\\]|\\[nrt])(sp|reg(\.exe)?\\*["']?\s+add)\s|SetValue\s*\()(?=(?:\\\\|\\(?![nr])|[^\\;])*Policies\\+Microsoft\\+Windows Defender[\\"'])(?=(?:\\\\|\\(?![nr])|[^\\;])*\bDisable\w+)(?:\\\\|\\(?![nr])|[^\\;])*(-Value[\s:]+|/d\s+|,\s*)\\*["']?(0x0*)?1\b</field>
+    <options>no_full_log</options>
+    <description>Custom: PowerShell script block writes a policy value that turns off Microsoft Defender (attempt)</description>
+    <mitre>
+      <id>T1562.001</id>
+      <id>T1112</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+  <!--
+    100117: any write to, or deletion of, a Defender policy value. Low level on purpose: on its
+    own it means the value was set back to a safe setting or removed. 100118 and 100119 raise it.
+  -->
+  <rule id="100117" level="5">
+    <if_sid>61614, 61615</if_sid>
+    <field name="win.eventdata.eventType" type="pcre2">(?i)^(SetValue|DeleteValue)$</field>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Policies\\+Microsoft\\+Windows Defender\\+(.+\\+)?(Disable\w+|SpynetReporting)$</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender policy value changed to a safe setting or removed: $(win.eventdata.targetObject) by $(win.eventdata.image)</description>
+  </rule>
+
+  <rule id="100118" level="13">
+    <if_sid>100117</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Disable\w+$</field>
+    <field name="win.eventdata.details" type="pcre2">(?i)^DWORD \(0x0*[1-9a-f][0-9a-f]*\)$</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender protection turned off by policy value: $(win.eventdata.targetObject) by $(win.eventdata.image)</description>
+    <mitre>
+      <id>T1562.001</id>
+      <id>T1112</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+  <!-- 100119: this value reads the other way round. SpynetReporting 0 means cloud protection is off. -->
+  <rule id="100119" level="10">
+    <if_sid>100117</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\SpynetReporting$</field>
+    <field name="win.eventdata.details" type="pcre2">(?i)^DWORD \(0x0+\)$</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender cloud protection turned off by policy value: $(win.eventdata.targetObject) by $(win.eventdata.image)</description>
+    <mitre>
+      <id>T1562.001</id>
+      <id>T1112</id>
+    </mitre>
+    <group>defense_evasion,</group>
+  </rule>
+
+  <!--
+    100120: Defender's own log. Covers a command line that Defender blocked before launch (then
+    100107 or 100108 gives the outcome) and a policy value that it found in the registry.
+  -->
+  <rule id="100120" level="12">
+    <if_sid>100106</if_sid>
+    <field name="win.eventdata.path" type="pcre2">(?is)Policies\\+Microsoft\\+Windows Defender\b.*\bDisable\w+</field>
+    <options>no_full_log</options>
+    <description>Custom: Microsoft Defender detected an attempt to turn it off through policy values ($(win.eventdata.threat Name))</description>
+    <mitre>
+      <id>T1562.001</id>
+      <id>T1112</id>
+    </mitre>
+  </rule>
+
+</group>

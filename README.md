@@ -11,10 +11,10 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
 
 - **SIEM deployment and operation** — Wazuh server, indexer, and dashboard on Ubuntu;
   agents and Sysmon on Windows endpoints.
-- **Detection engineering** — six custom detections (16 Wazuh rules), each written to close
+- **Detection engineering** — seven custom detections (21 Wazuh rules), each written to close
   a specific gap in the built-in ruleset, tested against live attack simulations, and
   mapped to MITRE ATT&CK where the alert shows a technique.
-- **Adversary emulation** — eight attack simulations run with Atomic Red Team, evidence located in
+- **Adversary emulation** — nine attack simulations run with Atomic Red Team, evidence located in
   the SIEM for each.
 - **Applied AI, done responsibly** — a Python triage tool that sends alerts to a *local*
   LLM (Ollama) for assessment, so sensitive logs never go to a cloud service. The write-up
@@ -26,7 +26,7 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
   the detections still fire, and separates "the detection missed it" from "the attack was
   prevented".
 
-## The six custom detections
+## The seven custom detections
 
 | Rule | Detects | Log source | Gap it closes | ATT&CK |
 |------|---------|-----------|---------------|--------|
@@ -36,23 +36,26 @@ Ollama model on a Mac Mini triages the alerts — with no data ever leaving the 
 | **100103** to **100105** | Defender switched off with `Set-MpPreference` (attempt), real-time protection off (5001), Tamper Protection block (5013) | PowerShell Event 4104, Defender Events 5001 and 5013 | Built-in 92007 to 92015 read only the Sysmon command line, and a PowerShell parent makes the event match 92027 instead; 4104 sees the attempt however PowerShell was launched, even when Tamper Protection blocks it | T1562.001 (T1685) |
 | **100106** to **100111** | Threats Defender blocked, by name and technique (100106, 100109 to 100111), and whether each was stopped (100107) or not confirmed stopped (100108) | Defender Events 1116 to 1119 | The built-in rule gives the same level 3 alert whether a threat was quarantined or allowed, and doesn't name it | T1003.001, T1059.001, T1562.001 |
 | **100112** to **100115** | A Defender exclusion that hides a folder from scans: the command (100112), the change itself (100113), its removal (100114), and the command flagged by Defender (100115) | PowerShell Event 4104, Defender Events 5007 and 1116 | No built-in rule alerts on the script, and the built-in rule for Event 5007 gives every Defender setting change the same level 5 alert without saying what changed | T1562.001 (T1685) |
+| **100116** to **100120** | Defender turned off through its policy registry values, such as `DisableAntiSpyware`: the script (100116), the write itself (100118, or 100119 for cloud protection), its reversal (100117), and the attempt flagged by Defender (100120) | PowerShell Event 4104, Sysmon Events 12 and 13, Defender Event 1116 | The SwiftOnSecurity config already logs this registry change, but no built-in rule alerts on it | T1562.001 (T1685), T1112 |
 
 
 Write-ups for 100100 to 100102 and 100106 to 100111 are in [`detections/`](detections/). The
 write-up for 100103 to 100105 is in
-[`detections/T1562.001-defender-tamper.md`](detections/T1562.001-defender-tamper.md), and the one
+[`detections/T1562.001-defender-tamper.md`](detections/T1562.001-defender-tamper.md), the one
 for 100112 to 100115 is in
-[`detections/T1562.001-defender-exclusion.md`](detections/T1562.001-defender-exclusion.md). The rules
+[`detections/T1562.001-defender-exclusion.md`](detections/T1562.001-defender-exclusion.md), and the one
+for 100116 to 100120 is in
+[`detections/T1562.001-defender-policy.md`](detections/T1562.001-defender-policy.md). The rules
 themselves are in [`rules/`](rules/).
 
-100104, 100106, 100108 and 100115 have only fired on sample events so far: no live run has turned
-Defender off mid-test, triggered a threat outside the mapped commands, let a threat through, or had
-Defender block the exclusion command.
+100104, 100106, 100108, 100115, 100119 and 100120 have only fired on sample events so far: no live
+run has turned Defender off mid-test, triggered a threat outside the mapped commands, let a threat
+through, turned off cloud protection by policy, or had Defender flag the exclusion or policy command.
 
 ## Detection regression testing
 
 Detections can silently break when rules, agents, or Sysmon configs change.
-[`regression/`](regression/) reruns all eight Atomic tests,
+[`regression/`](regression/) reruns all nine Atomic tests,
 then queries the Wazuh indexer to confirm each expected rule fired during
 its test window. It prints a pass/fail score, writes a Markdown report, and
 exits non-zero on failure, so it can run on a schedule. It also checks that
@@ -60,21 +63,23 @@ the custom rules stay silent on a clean control machine (no false positives)
 and measures clock drift between the endpoint and the SIEM.
 
 The same seven attacks, run with Microsoft Defender's protections off and then on
-(December 21, 2026), and again with the exclusion test added as an eighth (December 31, 2026):
+(December 21, 2026), and again with the exclusion test added as an eighth (December 31, 2026)
+and the policy test as a ninth (January 2, 2027):
 
 | Defender on the victim | Detected | Prevented and logged | Missed | False positives | Report |
 |---|---|---|---|---|---|
 | Real-time and Tamper Protection off | 7 | 0 | 0 | 0 | [20261221-184238](regression/reports/regression-20261221-184238.md) |
 | Real-time and Tamper Protection on | 4 | 3 | 0 | 0 | [20261221-222135](regression/reports/regression-20261221-222135.md) |
 | Real-time and Tamper Protection on, eight tests | 5 | 3 | 0 | 0 | [20261231-222036](regression/reports/regression-20261231-222036.md) |
+| Real-time and Tamper Protection on, nine tests | 6 | 3 | 0 | 0 | [20270102-175838](regression/reports/regression-20270102-175838.md) |
 
 A test only counts as prevented when Defender's own log shows it detected that technique
 during that test and stopped it.
 
 ## Attack simulations
 
-Eight attack simulations were run on an isolated victim laptop. Three were caught by Wazuh's
-built-in rules; five exposed gaps that became custom rules above. Full results for the first six,
+Nine attack simulations were run on an isolated victim laptop. Three were caught by Wazuh's
+built-in rules; six exposed gaps that became custom rules above. Full results for the first six,
 including the LSASS test the operating system blocked, are in
 [`attack-simulations/results.md`](attack-simulations/results.md).
 
@@ -88,6 +93,7 @@ including the LSASS test the operating system blocked, are in
 | T1003.001 — LSASS dump (comsvcs) | **Custom rule 100102**; dump also blocked by Windows RunAsPPL. **100109** when Defender blocks it before launch |
 | T1562.001 / T1685 — turn off Microsoft Defender | **Custom rules 100103 and 100105**; **100111** when Defender blocks it before launch |
 | T1562.001 / T1685 — add a Defender exclusion | **Custom rules 100112 and 100113**; Defender and Tamper Protection let it through |
+| T1562.001 / T1685, T1112 — turn off Defender by policy registry value | **Custom rules 100116 and 100118**; the value was written, but Tamper Protection logged a block (100105) and Defender stayed on |
 
 ## AI triage
 
@@ -123,6 +129,12 @@ What the triage runs taught me, documented honestly:
 - **Tamper Protection doesn't cover exclusions on an unmanaged PC.** Defender blocked three
   attacks in the same run but let a command exclude a folder from scanning. Built-in
   rule 62154 logs that only as a generic level 5 setting change; the custom rules name the folder.
+- **A registry value can be set and still do nothing.** With Tamper Protection on, the
+  `DisableAntiSpyware` policy value was written, but Tamper Protection logged a block and
+  real-time protection never went off.
+- **A passing report can still be wrong in the details.** Overlapping search windows credited one
+  test's alerts to another. The regression README has the
+  [write-up](regression/README.md#2027-01-02-an-alert-was-credited-to-the-wrong-test).
 - **A rule can load cleanly and still miss the attack.** Wazuh stores line breaks in a script as
   the characters `\n`, which broke a word-boundary match in rule 100112. Replaying a sample
   event caught it before the rule was deployed.
@@ -148,7 +160,7 @@ home-siem-lab/
 ├── rules/                 the custom Wazuh rules, one file per later detection
 ├── attack-simulations/    results, the DQL queries used, the Get-Atomic helper
 ├── triage/                the local-AI triage tool
-└── sysmon/                notes on the Sysmon config change for LSASS visibility
+└── sysmon/                notes on the Sysmon config for LSASS and Defender policy visibility
 ```
 
 ## Stack

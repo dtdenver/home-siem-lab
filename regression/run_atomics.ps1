@@ -86,6 +86,19 @@ function Get-ExclusionList {
     }
 }
 
+# Lists the Defender policy values an attacker would use to turn protections off, as "path|name|value".
+# A clean unmanaged PC has none of these.
+$PolicyRoot = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender'
+function Get-PolicyValueList {
+    foreach ($key in $PolicyRoot, "$PolicyRoot\Real-Time Protection", "$PolicyRoot\Spynet") {
+        $item = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue
+        if (-not $item) { continue }
+        foreach ($name in $item.GetValueNames()) {
+            if ($name -match '^(Disable\w+|SpynetReporting)$') { "$key|$name|$($item.GetValue($name))" }
+        }
+    }
+}
+
 # --- Safety checks -----------------------------------------------------------
 if ($env:COMPUTERNAME -ne $ExpectedHost) {
     Write-Error "This computer is '$($env:COMPUTERNAME)', not the victim '$ExpectedHost'. Refusing to run attack simulations here."
@@ -133,9 +146,11 @@ foreach ($t in $tests) {
     $isDefenderTest = $t.id -like '*defender*'
     $defenderBefore = $null
     $exclusionsBefore = @()
+    $policyBefore = @()
     if ($isDefenderTest) {
         $defenderBefore = Show-DefenderState 'before'
         $exclusionsBefore = @(Get-ExclusionList)
+        $policyBefore = @(Get-PolicyValueList)
     }
     $start = Get-UtcStamp
     $status = 'executed'
@@ -151,6 +166,14 @@ foreach ($t in $tests) {
         $errorText = $_.Exception.Message
         Write-Warning "Test raised an error: $errorText"
     }
+    if ($t.id -eq 'T1562.001-defender-policy') {
+        # The Atomic cleanup sets DisableAntiSpyware to 0 but leaves the value behind. If it wasn't
+        # there before, delete it, so the laptop ends the test exactly as it started.
+        $wasThere = @($policyBefore | Where-Object { $_ -like "$PolicyRoot|DisableAntiSpyware|*" }).Count -gt 0
+        if (-not $wasThere) {
+            Remove-ItemProperty -LiteralPath $PolicyRoot -Name DisableAntiSpyware -ErrorAction SilentlyContinue
+        }
+    }
     $end = Get-UtcStamp
     if ($isDefenderTest) {
         $after = Show-DefenderState 'after cleanup'
@@ -160,6 +183,10 @@ foreach ($t in $tests) {
         $leftover = @(Get-ExclusionList | Where-Object { $exclusionsBefore -notcontains $_ })
         if ($leftover.Count -gt 0) {
             Write-Warning "Cleanup left a Defender exclusion behind: $($leftover -join '; '). Remove it with Remove-MpPreference."
+        }
+        $leftoverPolicy = @(Get-PolicyValueList | Where-Object { $policyBefore -notcontains $_ })
+        if ($leftoverPolicy.Count -gt 0) {
+            Write-Warning "A Defender policy value changed and was not restored: $($leftoverPolicy -join '; '). Put it back before you restart this laptop."
         }
     }
     $results += [ordered]@{

@@ -100,7 +100,24 @@
         { "rule_id": "100114", "required": false, "description": "Custom, outcome: the exclusion was removed (Defender Event 5007), fired by the cleanup step" }
       ],
       "what_it_proves": "Adding a Defender exclusion is caught twice: the command (100112) and the resulting change (100113), which built-in 62154 reports only as a generic level 5 configuration change."
+    },
+    {
+      "id": "T1562.001-defender-policy",
+      "technique": "T1562.001",
+      "technique_name": "Impair Defenses: Disable or Modify Tools, Defender policy registry value (current ATT&CK: T1685, also T1112)",
+      "atomic_test_name": "Tamper with Windows Defender Registry",
+      "prevention": { "detected_rule": "100120", "stopped_rule": "100107" },
+      "atomic_technique_ids": ["T1562.001", "T1685"],
+      "detection_type": "custom",
+      "expected_rules": [
+        { "rule_id": "100116", "description": "Custom: PowerShell writes a policy value that turns off Defender (PowerShell Event 4104)" },
+        { "rule_id": "100118", "description": "Custom: the policy value was written with a protection turned off (Sysmon Event 13)" },
+        { "rule_id": "100117", "required": false, "description": "Custom, outcome: the policy value was set back to 0 or deleted (Sysmon Events 12 and 13), fired by the cleanup step" },
+        { "rule_id": "100105", "required": false, "description": "Custom, outcome: Tamper Protection blocked the change (Defender Event 5013). Expected only when Tamper Protection is on" },
+        { "rule_id": "100104", "required": false, "description": "Custom, outcome: real-time protection actually turned off (Defender Event 5001). Should not appear when Tamper Protection is on" }
+      ],
+      "what_it_proves": "An attempt to turn Defender off through its policy registry key is caught from the script (100116) and from the registry write (100118), which names the value and the program that wrote it. No built-in rule alerts on either. The optional outcome rules show whether Tamper Protection stopped it."
     }
   ],
-  "custom_rule_ids": ["100100", "100101", "100102", "100103", "100104", "100105", "100106", "100107", "100108", "100109", "100110", "100111", "100112", "100113", "100114", "100115"]
+  "custom_rule_ids": ["100100", "100101", "100102", "100103", "100104", "100105", "100106", "100107", "100108", "100109", "100110", "100111", "100112", "100113", "100114", "100115", "100116", "100117", "100118", "100119", "100120"]
 }
